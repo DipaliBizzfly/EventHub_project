@@ -59,6 +59,13 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
 
     if (!formData.start_time || !formData.end_time) return setError('Start Time and End Time are required.');
     if (!formData.registration_deadline) return setError('Last Registration Date & Time is required.');
+
+    // Validate Last Registration Date Against Event Date
+    const deadlineDatePart = formData.registration_deadline.split('T')[0];
+    if (deadlineDatePart > formData.event_date) {
+      return setError('Last registration date cannot be later than the event date. Please select a valid date.');
+    }
+
     if (!formData.capacity || Number(formData.capacity) <= 0) return setError('Capacity must be greater than 0.');
     if (formData.enable_money_collection && (!formData.amount_per_person || Number(formData.amount_per_person) <= 0)) {
       return setError('Amount per person is required when Money Collection is enabled.');
@@ -192,11 +199,12 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
               type="datetime-local" 
               name="registration_deadline" 
               className="form-control" 
+              max={formData.event_date ? `${formData.event_date}T23:59` : undefined}
               value={formData.registration_deadline} 
               onChange={handleChange} 
               required 
             />
-            <span className="form-hint">Registration closes automatically after this exact deadline.</span>
+            <span className="form-hint">Registration closes automatically after this exact deadline. Must be on or before the Event Date.</span>
           </div>
 
           {/* Location details */}

@@ -142,7 +142,7 @@ export const OrganizerHistory = () => {
                         <td>
                           {isCancelled ? (
                             <span className="badge badge-cancelled">
-                              Cancelled Event
+                              Cancelled
                             </span>
                           ) : (
                             <span className={`badge badge-${ev.status}`}>

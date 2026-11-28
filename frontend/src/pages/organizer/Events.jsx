@@ -220,22 +220,23 @@ export const OrganizerEvents = () => {
           <div style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '8px',
             background: 'var(--bg-app)',
             border: '1px solid var(--border-input)',
             borderRadius: '10px',
-            padding: '4px 10px'
+            padding: '8px 12px'
           }}>
             <span style={{ fontSize: '0.9rem' }}>📚</span>
             <select 
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
+              className="custom-select-clean"
               style={{
                 border: 'none',
                 background: 'transparent',
                 outline: 'none',
                 fontFamily: 'inherit',
-                fontSize: '0.84rem',
+                fontSize: '0.85rem',
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 width: '100%',

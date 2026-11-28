@@ -153,6 +153,15 @@ router.post('/events', auth, requireOrganizer, async (req, res, next) => {
     if (!registration_deadline) {
       return res.status(400).json({ error: 'Last Registration Date & Time is required.' });
     }
+
+    // Validate Last Registration Date Against Event Date
+    const deadlineDateStr = registration_deadline.split('T')[0];
+    if (deadlineDateStr > inputDateStr) {
+      return res.status(400).json({
+        error: 'Last registration date cannot be later than the event date. Please select a valid date.'
+      });
+    }
+
     if (!capacity || parseInt(capacity) <= 0) {
       return res.status(400).json({ error: 'Capacity must be greater than 0.' });
     }
@@ -160,7 +169,7 @@ router.post('/events', auth, requireOrganizer, async (req, res, next) => {
       return res.status(400).json({ error: 'Amount per Person is required when Money Collection is enabled.' });
     }
 
-    // Requirement 4: Prevent duplicate events at the same Venue, City, Date and overlapping Time
+    // Requirement: Prevent Duplicate Event Scheduling at the Same Venue and Time
     const conflictRes = await client.query(`
       SELECT id, title FROM events
       WHERE LOWER(TRIM(venue_name)) = LOWER(TRIM($1))
@@ -173,7 +182,7 @@ router.post('/events', auth, requireOrganizer, async (req, res, next) => {
 
     if (conflictRes.rows.length > 0) {
       return res.status(400).json({
-        error: 'An event is already scheduled at this venue and location during the selected time. Please choose a different location or select a different time for your event.'
+        error: 'An event is already scheduled at this location and venue for the selected date and time. Please choose a different time or a different location/venue.'
       });
     }
 
@@ -283,6 +292,15 @@ router.put('/events/:id', auth, requireOrganizer, async (req, res, next) => {
       [eventId, req.user.id]
     );
 
+    if (checkRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Event not found.' });
+    }
+
+    const currentEvent = checkRes.rows[0];
+    if (currentEvent.status === 'ended' || currentEvent.status === 'cancelled') {
+      return res.status(400).json({ error: `Cannot edit an event that is ${currentEvent.status}.` });
+    }
+
     if (venue_name && !venue_name.trim()) {
       return res.status(400).json({ error: 'Venue Name is required.' });
     }
@@ -290,6 +308,18 @@ router.put('/events/:id', auth, requireOrganizer, async (req, res, next) => {
       return res.status(400).json({ error: 'City is required.' });
     }
 
+    // Validate Last Registration Date Against Event Date if provided
+    if (registration_deadline && event_date) {
+      const deadlineDateStr = registration_deadline.split('T')[0];
+      const eventDateStr = event_date.split('T')[0];
+      if (deadlineDateStr > eventDateStr) {
+        return res.status(400).json({
+          error: 'Last registration date cannot be later than the event date. Please select a valid date.'
+        });
+      }
+    }
+
+    // Duplicate scheduling check excluding the current event ID
     if (venue_name && city && event_date && start_time && end_time) {
       const conflictRes = await client.query(`
         SELECT id, title FROM events
@@ -304,18 +334,9 @@ router.put('/events/:id', auth, requireOrganizer, async (req, res, next) => {
 
       if (conflictRes.rows.length > 0) {
         return res.status(400).json({
-          error: 'An event is already scheduled at this venue and location during the selected time. Please choose a different location or select a different time for your event.'
+          error: 'An event is already scheduled at this location and venue for the selected date and time. Please choose a different time or a different location/venue.'
         });
       }
-    }
-
-    if (checkRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Event not found.' });
-    }
-
-    const currentEvent = checkRes.rows[0];
-    if (currentEvent.status === 'ended' || currentEvent.status === 'cancelled') {
-      return res.status(400).json({ error: `Cannot edit an event that is ${currentEvent.status}.` });
     }
 
     if (parseInt(capacity) < currentEvent.active_registrations) {
