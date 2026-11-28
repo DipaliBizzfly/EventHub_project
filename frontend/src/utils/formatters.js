@@ -50,26 +50,37 @@ export function formatDate(dateStr, options = {}) {
 }
 
 /**
- * Format a TIMESTAMPTZ (e.g. registration_deadline) accurately into local date + 12h time.
+ * Format a TIMESTAMPTZ (e.g. registration date/time or notification timestamp)
+ * consistently as "28 November 2026, 11:45 AM"
  */
 export function formatDateTime(dateTimeStr) {
   if (!dateTimeStr) return '';
   const dateObj = new Date(dateTimeStr);
   if (isNaN(dateObj.getTime())) return dateTimeStr;
 
-  const datePart = dateObj.toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  });
-
-  const timePart = dateObj.toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  });
-
-  return `${datePart} at ${timePart}`;
+  try {
+    return dateObj.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+  } catch (_) {
+    const datePart = dateObj.toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+    const timePart = dateObj.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+    return `${datePart}, ${timePart}`;
+  }
 }
 
 /**
@@ -103,6 +114,33 @@ export function formatCurrency(amount, currency = 'USD') {
 
   const symbol = currency === 'INR' ? '₹' : '$';
   return `${symbol}${num.toFixed(2)}`;
+}
+
+/**
+ * Return dynamic remaining registration time countdown string:
+ * - "2 days left for registration"
+ * - "1 day left for registration"
+ * - "Registration closes today"
+ * - null if deadline passed
+ */
+export function getRemainingRegistrationTime(deadlineStr) {
+  if (!deadlineStr) return null;
+  const deadline = new Date(deadlineStr);
+  const now = new Date();
+
+  const diffMs = deadline.getTime() - now.getTime();
+  if (diffMs <= 0) return null;
+
+  const diffHours = diffMs / (1000 * 60 * 60);
+  const diffDays = Math.floor(diffHours / 24);
+
+  if (diffDays >= 2) {
+    return `${diffDays} days left for registration`;
+  } else if (diffDays === 1) {
+    return `1 day left for registration`;
+  } else {
+    return `Registration closes today`;
+  }
 }
 
 /**

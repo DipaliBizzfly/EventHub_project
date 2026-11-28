@@ -90,8 +90,9 @@ router.get('/events', auth, requireParticipant, async (req, res, next) => {
       SELECT e.id, e.title, e.description, e.event_type, e.event_date,
              e.start_time, e.end_time, e.registration_deadline,
              e.venue_name, e.city, e.location, e.full_address,
-             e.capacity, e.active_registrations,
-             (e.capacity - e.active_registrations) AS remaining_seats,
+             e.capacity,
+             COALESCE(act.cnt, 0)::int AS active_registrations,
+             GREATEST(0, e.capacity - COALESCE(act.cnt, 0))::int AS remaining_seats,
              e.status, e.money_collection_enabled, e.amount_per_person,
              e.currency, e.reminder_enabled, e.cancellation_cutoff_enabled,
              EXISTS(
@@ -99,6 +100,12 @@ router.get('/events', auth, requireParticipant, async (req, res, next) => {
                WHERE r.event_id = e.id AND r.participant_id = $${paramIdx} AND r.status = 'active'
              ) AS is_already_registered
       FROM events e
+      LEFT JOIN (
+        SELECT event_id, COUNT(*) AS cnt
+        FROM registrations
+        WHERE status = 'active'
+        GROUP BY event_id
+      ) act ON act.event_id = e.id
       WHERE ${whereClauses.join(' AND ')}
       ORDER BY e.event_date ASC, e.start_time ASC
     `;
@@ -213,7 +220,15 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
       });
     }
 
-    if (event.active_registrations >= event.capacity) {
+    // Count actual active registrations directly from registrations table
+    const activeCountRes = await client.query(`
+      SELECT COUNT(*)::int AS active_count
+      FROM registrations
+      WHERE event_id = $1 AND status = 'active'
+    `, [eventId]);
+    const currentActiveCount = activeCountRes.rows[0].active_count;
+
+    if (currentActiveCount >= event.capacity) {
       await client.query('ROLLBACK');
       return res.status(400).json({
         error: 'Sorry! Seats are full. The registration capacity for this event has been reached.'
@@ -228,6 +243,7 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
     `, [eventId, participantId, fullName, email.trim(), mobile_number.trim()]);
 
     const registration = insertRegRes.rows[0];
+    const registrationTimestamp = registration.registered_at; // Exact DB timestamp
 
     await client.query(`
       INSERT INTO attendance (registration_id, event_id, participant_id, status)
@@ -235,20 +251,57 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
       ON CONFLICT (registration_id) DO NOTHING;
     `, [registration.id, eventId, participantId]);
 
+    // Keep events.active_registrations synchronized with actual count
     await client.query(`
       UPDATE events
-      SET active_registrations = active_registrations + 1, updated_at = NOW()
-      WHERE id = $1;
-    `, [eventId]);
+      SET active_registrations = $1, updated_at = NOW()
+      WHERE id = $2;
+    `, [currentActiveCount + 1, eventId]);
 
+    // Format IST timestamp for notification message: e.g. "28 November 2026, 11:45 AM"
+    const istDateStr = new Date(registrationTimestamp).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+
+    // 1. Organizer Notification
     await client.query(`
-      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id)
-      VALUES ($1, 'participant_registration', 'New Registration', $2, $3, $4);
+      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
+      VALUES ($1, 'participant_registration', 'New Participant Registration', $2, $3, $4, $5);
     `, [
       event.organizer_id,
-      `${fullName} registered for "${event.title}" on ${now.toLocaleDateString()} at ${now.toLocaleTimeString()}.`,
+      `${fullName} has successfully registered for your event "${event.title}".`,
       eventId,
-      registration.id
+      registration.id,
+      registrationTimestamp
+    ]);
+
+    // 2. Participant Notification (Same exact registration timestamp)
+    await client.query(`
+      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
+      VALUES ($1, 'registration_success', 'Registration Successful', $2, $3, $4, $5);
+    `, [
+      participantId,
+      `You have successfully registered for "${event.title}".`,
+      eventId,
+      registration.id,
+      registrationTimestamp
+    ]);
+
+    // 3. Organizer Recent Activity record
+    await client.query(`
+      INSERT INTO activity_history (user_id, action_type, description, event_id, created_at)
+      VALUES ($1, 'PARTICIPANT_REGISTRATION', $2, $3, $4);
+    `, [
+      event.organizer_id,
+      `${fullName} registered for ${event.title}.`,
+      eventId,
+      registrationTimestamp
     ]);
 
     await client.query('COMMIT');

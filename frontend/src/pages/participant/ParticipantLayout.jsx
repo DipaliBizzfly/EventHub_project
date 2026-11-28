@@ -320,6 +320,27 @@ export const ParticipantLayout = () => {
                   </div>
 
                   <div 
+                    onClick={() => { setProfileDropdownOpen(false); navigate('/participant/settings?tab=password'); }}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      transition: 'background 0.15s'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #f3effe)'}
+                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                  >
+                    <span>🔒</span>
+                    <span>Update Password</span>
+                  </div>
+
+                  <div 
                     onClick={() => { setProfileDropdownOpen(false); navigate('/participant/settings'); }}
                     style={{
                       padding: '10px 14px',

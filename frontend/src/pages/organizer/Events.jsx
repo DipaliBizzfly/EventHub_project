@@ -79,13 +79,22 @@ export const OrganizerEvents = () => {
       },
       body: JSON.stringify(formData)
     });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Failed to create event.');
+
+    const contentType = res.headers.get('content-type');
+    let data;
+    if (contentType && contentType.includes('application/json')) {
+      data = await res.json();
+    } else {
+      const text = await res.text();
+      console.error('Non-JSON response from server:', text);
+      throw new Error(`Server returned unexpected response (${res.status} ${res.statusText}).`);
     }
-    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(data?.error || 'Failed to create event.');
+    }
+
     await fetchEvents();
-    // Section 2.2 step 7: Open event details or refreshed list
     navigate(`/organizer/events/${data.event.id}`);
   };
 

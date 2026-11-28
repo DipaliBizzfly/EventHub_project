@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { Icon } from '../../components/ui/Icon';
@@ -6,12 +7,26 @@ import { Icon } from '../../components/ui/Icon';
 export const Settings = () => {
   const { user, token, updateUser } = useAuth();
   const { theme, changeTheme } = useTheme();
+  const location = useLocation();
 
-  const [activeTab, setActiveTab] = useState('profile');
+  const queryParams = new URLSearchParams(location.search);
+  const initialTab = queryParams.get('tab') || 'profile';
+
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [mobileNumber, setMobileNumber] = useState(user?.mobile_number || '');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+
+  // Update Password Form States (Requirement 2)
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState({ type: '', message: '' });
 
   useEffect(() => {
     if (user) {
@@ -19,6 +34,11 @@ export const Settings = () => {
       setMobileNumber(user.mobile_number || '');
     }
   }, [user]);
+
+  useEffect(() => {
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (tab) setActiveTab(tab);
+  }, [location.search]);
 
   const handleProfileSubmit = async (e) => {
     e.preventDefault();
@@ -47,6 +67,61 @@ export const Settings = () => {
       setFeedback({ type: 'error', message: 'Network error occurred.' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e) => {
+    e.preventDefault();
+    setPasswordFeedback({ type: '', message: '' });
+
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      setPasswordFeedback({ type: 'error', message: 'All three password fields are mandatory.' });
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setPasswordFeedback({ type: 'error', message: 'Confirm New Password must match New Password.' });
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      setPasswordFeedback({ type: 'error', message: 'New Password must be at least 6 characters long.' });
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      setPasswordFeedback({ type: 'error', message: 'New Password cannot be the same as your Current Password.' });
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      const res = await fetch('/api/users/update-password', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+          confirm_new_password: confirmNewPassword
+        })
+      });
+
+      const data = await res.json();
+      if (res.ok) {
+        setPasswordFeedback({ type: 'success', message: 'Your password has been updated successfully.' });
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+      } else {
+        setPasswordFeedback({ type: 'error', message: data.error || 'Failed to update password.' });
+      }
+    } catch (err) {
+      setPasswordFeedback({ type: 'error', message: 'Network error occurred. Please try again.' });
+    } finally {
+      setPasswordSaving(false);
     }
   };
 
@@ -91,7 +166,7 @@ export const Settings = () => {
         </div>
       )}
 
-      {/* Requirement 12: Only Profile & Appearance and Notifications tabs remain (Security removed) */}
+      {/* Tabs */}
       <div style={{ display: 'flex', gap: '10px', marginBottom: '24px' }}>
         <button
           type="button"
@@ -117,6 +192,28 @@ export const Settings = () => {
 
         <button
           type="button"
+          onClick={() => setActiveTab('password')}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '9px 20px',
+            borderRadius: '10px',
+            fontFamily: 'inherit',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            border: activeTab === 'password' ? 'none' : '1px solid #e5e3ed',
+            background: activeTab === 'password' ? '#6e3aec' : '#ffffff',
+            color: activeTab === 'password' ? '#ffffff' : '#64607d',
+            boxShadow: activeTab === 'password' ? '0 4px 12px rgba(110, 58, 236, 0.25)' : 'none'
+          }}
+        >
+          <span>Update Password</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('notifications')}
           style={{
             display: 'inline-flex',
@@ -128,7 +225,7 @@ export const Settings = () => {
             fontSize: '0.88rem',
             fontWeight: 600,
             cursor: 'pointer',
-            border: '1px solid #e5e3ed',
+            border: activeTab === 'notifications' ? 'none' : '1px solid #e5e3ed',
             background: activeTab === 'notifications' ? '#6e3aec' : '#ffffff',
             color: activeTab === 'notifications' ? '#ffffff' : '#64607d'
           }}
@@ -137,269 +234,397 @@ export const Settings = () => {
         </button>
       </div>
 
-      {/* Main Profile Information Card matched to Reference Image */}
-      <div className="card" style={{ marginBottom: '24px' }}>
-        <div className="card-header" style={{ padding: '18px 24px' }}>
-          <div>
-            <div className="card-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>Profile Information</div>
-            <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
-              View and update your {user?.role} account details.
-            </p>
+      {/* Tab: Update Password */}
+      {activeTab === 'password' && (
+        <div className="card" style={{ marginBottom: '24px' }}>
+          <div className="card-header" style={{ padding: '18px 24px' }}>
+            <div>
+              <div className="card-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>Update Password</div>
+              <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                Ensure your account is using a long, random password to stay secure.
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div className="card-body" style={{ padding: '28px 24px' }}>
-          <form onSubmit={handleProfileSubmit}>
-            <div style={{ display: 'flex', gap: '32px', alignItems: 'flex-start' }}>
-              {/* Left Avatar circle with Camera badge */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '130px' }}>
-                <div style={{ position: 'relative' }}>
-                  <div style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    background: '#7c41f5',
-                    color: '#ffffff',
-                    fontSize: '1.75rem',
-                    fontWeight: 800,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 8px 20px rgba(124, 65, 245, 0.25)'
-                  }}>
-                    {getInitials(user?.full_name)}
-                  </div>
-                  <div style={{
-                    position: 'absolute',
-                    bottom: '0',
-                    right: '0',
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '50%',
-                    background: '#6e3aec',
-                    color: '#ffffff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    border: '2px solid #ffffff',
-                    fontSize: '0.75rem'
-                  }}>
-                    📷
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '12px', textAlign: 'center' }}>
-                  <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-primary)' }}>
-                    {user?.full_name}
-                  </div>
-                  <div style={{
-                    display: 'inline-block',
-                    background: '#f3effe',
-                    color: '#6e3aec',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    marginTop: '4px',
-                    textTransform: 'capitalize'
-                  }}>
-                    {user?.role} Account
-                  </div>
-                </div>
+          <div className="card-body" style={{ padding: '24px' }}>
+            {passwordFeedback.message && (
+              <div style={{
+                padding: '12px 16px',
+                borderRadius: '10px',
+                marginBottom: '20px',
+                background: passwordFeedback.type === 'success' ? '#ecfdf5' : '#fef2f2',
+                border: `1px solid ${passwordFeedback.type === 'success' ? '#bbf7d0' : '#fecaca'}`,
+                color: passwordFeedback.type === 'success' ? '#059669' : '#dc2626',
+                fontSize: '0.88rem',
+                fontWeight: 600
+              }}>
+                {passwordFeedback.message}
               </div>
+            )}
 
-              {/* Right Form Fields */}
-              <div style={{ flex: 1 }}>
-                {/* Email (Visible, Not Editable) */}
-                <div className="form-group" style={{ marginBottom: '20px' }}>
-                  <label className="form-label" style={{ fontWeight: 700 }}>
-                    ✉️ Email Address (Visible, Not Editable)
-                  </label>
-                  <div style={{ position: 'relative' }}>
-                    <input 
-                      type="email" 
-                      className="form-control" 
-                      value={user?.email || ''} 
-                      disabled 
-                      style={{
-                        background: '#f8f8fc',
-                        border: '1px solid #e4e2ed',
-                        color: '#635f7c',
-                        cursor: 'not-allowed',
-                        paddingRight: '36px',
-                        fontWeight: 500
-                      }}
-                    />
-                    <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#8d89a4', fontSize: '0.9rem' }}>
-                      🔒
-                    </span>
-                  </div>
-                  <span className="form-hint" style={{ fontSize: '0.76rem', color: '#8d89a4', marginTop: '4px' }}>
-                    ⓘ Email address is permanently linked to your account and cannot be modified.
-                  </span>
-                </div>
-
-                {/* Full Name & Mobile Number in 2 columns */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontWeight: 700 }}>
-                      👤 Full Name <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input 
-                      type="text" 
-                      className="form-control" 
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      required 
-                      style={{ fontWeight: 500 }}
-                    />
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontWeight: 700 }}>
-                      📞 Mobile Number <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input 
-                      type="tel" 
-                      className="form-control" 
-                      value={mobileNumber}
-                      onChange={(e) => setMobileNumber(e.target.value)}
-                      placeholder="+91-9000000000"
-                      required
-                      style={{ fontWeight: 500 }}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button 
-                    type="submit" 
-                    className="btn-primary-purple" 
-                    disabled={saving}
-                    style={{ padding: '10px 24px', fontSize: '0.88rem' }}
+            <form onSubmit={handlePasswordSubmit} style={{ maxWidth: '560px' }}>
+              <div className="form-group" style={{ marginBottom: '18px' }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                  Current Password <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showCurrent ? 'text' : 'password'}
+                    className="form-control"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter your current password"
+                    style={{ paddingRight: '42px' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrent(!showCurrent)}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#8d89a4',
+                      fontSize: '0.9rem'
+                    }}
                   >
-                    {saving ? 'Saving...' : '✓ Save Profile Changes'}
+                    {showCurrent ? '👁️' : '🔒'}
                   </button>
                 </div>
               </div>
-            </div>
-          </form>
-        </div>
-      </div>
 
-      {/* Appearance Preferences Card matched to Reference Image */}
-      <div className="card">
-        <div className="card-header" style={{ padding: '18px 24px' }}>
-          <div>
-            <div className="card-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>🎨 Appearance Preferences</div>
-            <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
-              Choose how EventHub looks for you. Your preference will be saved and applied across your panel.
-            </p>
+              <div className="form-group" style={{ marginBottom: '18px' }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                  New Password <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showNew ? 'text' : 'password'}
+                    className="form-control"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter a new secure password"
+                    style={{ paddingRight: '42px' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNew(!showNew)}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#8d89a4',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    {showNew ? '👁️' : '🔒'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: '22px' }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                  Confirm New Password <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                  <input
+                    type={showConfirm ? 'text' : 'password'}
+                    className="form-control"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Re-type your new password"
+                    style={{ paddingRight: '42px' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirm(!showConfirm)}
+                    style={{
+                      position: 'absolute',
+                      right: '10px',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: '#8d89a4',
+                      fontSize: '0.9rem'
+                    }}
+                  >
+                    {showConfirm ? '👁️' : '🔒'}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-primary-purple"
+                disabled={passwordSaving}
+                style={{ padding: '10px 24px', fontSize: '0.9rem', fontWeight: 700 }}
+              >
+                {passwordSaving ? 'Updating Password...' : 'Update Password'}
+              </button>
+            </form>
           </div>
         </div>
+      )}
 
-        <div className="card-body" style={{ padding: '24px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            {/* Light Mode Box */}
-            <div 
-              onClick={() => changeTheme('light')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                padding: '16px 20px',
-                borderRadius: '12px',
-                border: `2px solid ${theme !== 'dark' ? '#6e3aec' : '#e6e4ee'}`,
-                background: theme !== 'dark' ? '#faf8fe' : '#ffffff',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '10px',
-                background: '#fef3c7',
-                color: '#d97706',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.3rem'
-              }}>
-                ☀️
-              </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Light Mode</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>A clean and bright interface.</div>
-              </div>
+      {/* Main Profile Information Card matched to Reference Image */}
+      {activeTab === 'profile' && (
+        <>
+          <div className="card" style={{ marginBottom: '24px' }}>
+            <div className="card-header" style={{ padding: '18px 24px' }}>
               <div>
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '20px',
-                  height: '20px',
-                  borderRadius: '50%',
-                  background: theme !== 'dark' ? '#6e3aec' : '#e4e2ed',
-                  color: '#ffffff',
-                  fontSize: '0.7rem'
-                }}>
-                  {theme !== 'dark' ? '✓' : ''}
-                </span>
+                <div className="card-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>Profile Information</div>
+                <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                  View and update your {user?.role} account details.
+                </p>
               </div>
             </div>
 
-            {/* Dark Mode Box */}
-            <div 
-              onClick={() => changeTheme('dark')}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                padding: '16px 20px',
-                borderRadius: '12px',
-                border: `2px solid ${theme === 'dark' ? '#6e3aec' : '#e6e4ee'}`,
-                background: theme === 'dark' ? '#faf8fe' : '#ffffff',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <div style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '10px',
-                background: '#1e1b4b',
-                color: '#818cf8',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.3rem'
-              }}>
-                🌙
-              </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Dark Mode</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>A comfortable view for low-light environments.</div>
-              </div>
+            <div className="card-body" style={{ padding: '28px 24px' }}>
+              <form onSubmit={handleProfileSubmit}>
+                <div style={{ display: 'flex', gap: '32px', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: '130px' }}>
+                    <div style={{ position: 'relative' }}>
+                      <div style={{
+                        width: '84px',
+                        height: '84px',
+                        borderRadius: '50%',
+                        background: '#7c41f5',
+                        color: '#ffffff',
+                        fontSize: '1.75rem',
+                        fontWeight: 800,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        boxShadow: '0 4px 14px rgba(124, 65, 245, 0.35)'
+                      }}>
+                        {getInitials(fullName)}
+                      </div>
+                      <div style={{
+                        position: 'absolute',
+                        bottom: 0,
+                        right: 0,
+                        width: '26px',
+                        height: '26px',
+                        borderRadius: '50%',
+                        background: '#6e3aec',
+                        color: '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.75rem',
+                        border: '2px solid #ffffff'
+                      }}>
+                        📷
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '10px', fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-primary)', textAlign: 'center' }}>
+                      {fullName || 'User'}
+                    </div>
+                    <div style={{
+                      marginTop: '4px',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      color: '#6e3aec',
+                      background: '#f3effe',
+                      padding: '2px 10px',
+                      borderRadius: '12px',
+                      textTransform: 'capitalize'
+                    }}>
+                      {user?.role === 'organizer' ? 'Organizer Account' : 'Participant Account'}
+                    </div>
+                  </div>
+
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                        📧 Email Address (Visible, Not Editable)
+                      </label>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <input 
+                          type="email" 
+                          className="form-control" 
+                          value={user?.email || ''} 
+                          disabled 
+                          style={{
+                            background: '#f3effe',
+                            color: '#5b21b6',
+                            fontWeight: 600,
+                            border: '1px solid #e0d7fa',
+                            cursor: 'not-allowed',
+                            paddingRight: '36px'
+                          }} 
+                        />
+                        <span style={{ position: 'absolute', right: '12px', color: '#8d89a4', fontSize: '0.85rem' }}>🔒</span>
+                      </div>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', display: 'inline-block' }}>
+                        ⓘ Email address is permanently linked to your account and cannot be modified.
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="form-label" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                          Full Name <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <input 
+                          type="text" 
+                          className="form-control" 
+                          value={fullName} 
+                          onChange={(e) => setFullName(e.target.value)} 
+                          required 
+                        />
+                      </div>
+
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="form-label" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+                          Mobile Number <span style={{ color: '#ef4444' }}>*</span>
+                        </label>
+                        <input 
+                          type="text" 
+                          className="form-control" 
+                          value={mobileNumber} 
+                          onChange={(e) => setMobileNumber(e.target.value)} 
+                          placeholder="+91-9000000000" 
+                          required 
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
+                      <button 
+                        type="submit" 
+                        className="btn-primary-purple" 
+                        disabled={saving}
+                        style={{ padding: '10px 24px', fontSize: '0.88rem' }}
+                      >
+                        {saving ? 'Saving...' : '✓ Save Profile Changes'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          {/* Appearance Preferences Card */}
+          <div className="card">
+            <div className="card-header" style={{ padding: '18px 24px' }}>
               <div>
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '20px',
-                  height: '20px',
-                  borderRadius: '50%',
-                  background: theme === 'dark' ? '#6e3aec' : '#e4e2ed',
-                  color: '#ffffff',
-                  fontSize: '0.7rem'
-                }}>
-                  {theme === 'dark' ? '✓' : ''}
-                </span>
+                <div className="card-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>🎨 Appearance Preferences</div>
+                <p className="text-muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                  Choose how EventHub looks for you. Your preference will be saved and applied across your panel.
+                </p>
+              </div>
+            </div>
+
+            <div className="card-body" style={{ padding: '24px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div 
+                  onClick={() => changeTheme('light')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    padding: '16px 20px',
+                    borderRadius: '12px',
+                    border: `2px solid ${theme !== 'dark' ? '#6e3aec' : '#e6e4ee'}`,
+                    background: theme !== 'dark' ? '#faf8fe' : '#ffffff',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <div style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '10px',
+                    background: '#fef3c7',
+                    color: '#d97706',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.3rem'
+                  }}>
+                    ☀️
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Light Mode</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>A clean and bright interface.</div>
+                  </div>
+                  <div>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '20px',
+                      height: '20px',
+                      borderRadius: '50%',
+                      background: theme !== 'dark' ? '#6e3aec' : '#e4e2ed',
+                      color: '#ffffff',
+                      fontSize: '0.7rem'
+                    }}>
+                      {theme !== 'dark' ? '✓' : ''}
+                    </span>
+                  </div>
+                </div>
+
+                <div 
+                  onClick={() => changeTheme('dark')}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '14px',
+                    padding: '16px 20px',
+                    borderRadius: '12px',
+                    border: `2px solid ${theme === 'dark' ? '#6e3aec' : '#e6e4ee'}`,
+                    background: theme === 'dark' ? '#faf8fe' : '#ffffff',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  <div style={{
+                    width: '42px',
+                    height: '42px',
+                    borderRadius: '10px',
+                    background: '#1e1b4b',
+                    color: '#818cf8',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '1.3rem'
+                  }}>
+                    🌙
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Dark Mode</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>A comfortable view for low-light environments.</div>
+                  </div>
+                  <div>
+                    <span style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '20px',
+                      height: '20px',
+                      borderRadius: '50%',
+                      background: theme === 'dark' ? '#6e3aec' : '#e4e2ed',
+                      color: '#ffffff',
+                      fontSize: '0.7rem'
+                    }}>
+                      {theme === 'dark' ? '✓' : ''}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 };

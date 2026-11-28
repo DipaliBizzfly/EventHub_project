@@ -3,7 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { RegistrationModal } from '../../components/RegistrationModal';
 import { Icon } from '../../components/ui/Icon';
-import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency } from '../../utils/formatters';
+import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency, getRemainingRegistrationTime } from '../../utils/formatters';
 
 export const BrowseEvents = () => {
   const { token, user } = useAuth();
@@ -484,11 +484,31 @@ export const BrowseEvents = () => {
                 <div className="card-header" style={{ alignItems: 'flex-start' }}>
                   <div>
                     <h3 style={{ fontSize: '1.0625rem', marginBottom: '4px' }}>{ev.title}</h3>
-                    <span className="badge badge-upcoming">{ev.event_type || 'Event'}</span>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span className="badge badge-upcoming">{ev.event_type || 'Event'}</span>
+                      {/* Requirement: Show Remaining Registration Time on Participant Dashboard / Event Cards */}
+                      {canRegister && getRemainingRegistrationTime(ev.registration_deadline) && (
+                        <span style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 700,
+                          color: '#6e3aec',
+                          background: '#f3effe',
+                          border: '1px solid #e3d7fa',
+                          padding: '2px 8px',
+                          borderRadius: '8px'
+                        }}>
+                          ⏱️ {getRemainingRegistrationTime(ev.registration_deadline)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '0.875rem', fontWeight: 700, color: isFull ? 'var(--danger)' : 'var(--success)' }}>
-                      {ev.remaining_seats > 0 ? `${ev.remaining_seats} seats available` : 'Fully Booked'}
+                      {ev.remaining_seats > 1 
+                        ? `${ev.remaining_seats} Seats Available` 
+                        : ev.remaining_seats === 1 
+                        ? 'Only 1 Seat Left' 
+                        : 'No Seats Available / Event Full'}
                     </div>
                   </div>
                 </div>
@@ -567,7 +587,11 @@ export const BrowseEvents = () => {
                     Available Seats
                   </div>
                   <div style={{ fontSize: '1.8rem', fontWeight: 800, color: selectedEvent.remaining_seats > 0 ? '#059669' : '#dc2626', marginTop: '2px' }}>
-                    {selectedEvent.remaining_seats > 0 ? `${selectedEvent.remaining_seats} Seats Available` : 'Fully Booked / No Seats Available'}
+                    {selectedEvent.remaining_seats > 1 
+                      ? `${selectedEvent.remaining_seats} Seats Available` 
+                      : selectedEvent.remaining_seats === 1 
+                      ? 'Only 1 Seat Left' 
+                      : 'No Seats Available / Event Full'}
                   </div>
                 </div>
                 <div style={{

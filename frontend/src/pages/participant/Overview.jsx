@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { KPICard } from '../../components/ui/KPICard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { formatDate, formatTime, formatDateTime } from '../../utils/formatters';
+import { formatDate, formatTime, formatDateTime, getRemainingRegistrationTime } from '../../utils/formatters';
 
 export const ParticipantOverview = () => {
   const { token, user } = useAuth();
+  const navigate = useNavigate();
 
   const [kpi, setKpi] = useState({
     my_registrations: 0,
@@ -14,6 +16,9 @@ export const ParticipantOverview = () => {
     missed_events: 0,
   });
   const [loading, setLoading] = useState(true);
+
+  // Open events for dynamic countdown cards on Dashboard
+  const [openEvents, setOpenEvents] = useState([]);
 
   // Active filter for table based on KPI card clicked (Part 3 Section 1.1)
   const [activeFilter, setActiveFilter] = useState('active'); // 'active' | 'completed' | 'cancelled' | 'missed'
@@ -38,6 +43,15 @@ export const ParticipantOverview = () => {
       if (res.ok) {
         const json = await res.json();
         setKpi(json);
+      }
+
+      // Fetch open events to display registration countdown cards
+      const eventsRes = await fetch('/api/participant/events?tab=open', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (eventsRes.ok) {
+        const eventsData = await eventsRes.json();
+        setOpenEvents(eventsData.events?.slice(0, 3) || []);
       }
     } catch (err) {
       console.error(err);
@@ -186,6 +200,89 @@ export const ParticipantOverview = () => {
           onClick={() => handleCardClick('missed')}
         />
       </div>
+
+      {/* Requirement: Show Remaining Registration Time on Participant Dashboard */}
+      {openEvents.length > 0 && (
+        <div style={{ marginBottom: '24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+            <div>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
+                🔥 Registration Closing Soon
+              </h3>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
+                Review live countdowns and reserve your seats before deadlines close.
+              </p>
+            </div>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => navigate('/participant/browse')}
+              style={{ fontSize: '0.8rem', fontWeight: 600, borderRadius: '8px' }}
+            >
+              Browse All Events →
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+            {openEvents.map(ev => {
+              const countdown = getRemainingRegistrationTime(ev.registration_deadline);
+              return (
+                <div 
+                  key={ev.id} 
+                  className="card"
+                  style={{
+                    padding: '16px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    border: '1px solid var(--border-subtle, #eae8f0)'
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                      <span className="badge badge-upcoming" style={{ fontSize: '0.72rem' }}>
+                        {ev.event_type || 'Session'}
+                      </span>
+                      {countdown && (
+                        <span style={{
+                          fontSize: '0.74rem',
+                          fontWeight: 700,
+                          color: '#6e3aec',
+                          background: '#f3effe',
+                          border: '1px solid #e3d7fa',
+                          padding: '2px 8px',
+                          borderRadius: '8px'
+                        }}>
+                          ⏱️ {countdown}
+                        </span>
+                      )}
+                    </div>
+                    <h4 style={{ fontSize: '0.98rem', fontWeight: 800, marginTop: '8px', marginBottom: '4px', color: 'var(--text-primary)' }}>
+                      {ev.title}
+                    </h4>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      📍 {ev.venue_name || ev.city} • 📅 {formatDate(ev.event_date)}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-subtle, #f1eff7)' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#059669' }}>
+                      {ev.remaining_seats} seats remaining
+                    </span>
+                    <button
+                      className="btn-primary-purple"
+                      onClick={() => navigate('/participant/browse')}
+                      style={{ padding: '6px 14px', fontSize: '0.78rem', borderRadius: '8px' }}
+                    >
+                      Register Now
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Dynamic Detail List Corresponding to Selected KPI Card */}
       <div className="card">

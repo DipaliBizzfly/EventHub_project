@@ -521,18 +521,26 @@ router.get('/events/:id/participants', auth, requireOrganizer, async (req, res, 
     `, params);
 
     // Summary counts based on total for this event
+    // Requirement: A participant must be counted as Did Not Attend ONLY after the event has actually ended.
+    // Before the event has ended, Did Not Attend = 0.
     const allSummaryRes = await pool.query(`
       SELECT
         COUNT(*) FILTER (WHERE r.status = 'active') AS active_count,
         COUNT(*) FILTER (WHERE r.status = 'cancelled') AS cancelled_count,
         COUNT(*) FILTER (WHERE r.status = 'active' AND a.status = 'attended') AS attended_count,
-        COUNT(*) FILTER (WHERE r.status = 'active' AND (a.status IS NULL OR a.status = 'not_attended')) AS not_attended_count
+        COUNT(*) FILTER (
+          WHERE r.status = 'active' 
+          AND (a.status IS NULL OR a.status != 'attended')
+          AND (e.status = 'ended' OR (e.event_date < CURRENT_DATE) OR (e.event_date = CURRENT_DATE AND e.end_time < CURRENT_TIME))
+        ) AS not_attended_count
       FROM registrations r
+      JOIN events e ON r.event_id = e.id
       LEFT JOIN attendance a ON a.registration_id = r.id
-      WHERE r.event_id = $1;
+      WHERE r.event_id = $1
+      GROUP BY e.id;
     `, [eventId]);
 
-    const summaryRow = allSummaryRes.rows[0];
+    const summaryRow = allSummaryRes.rows[0] || {};
 
     res.json({
       event_title: evCheck.rows[0].title,
@@ -645,6 +653,39 @@ router.get('/history', auth, requireOrganizer, async (req, res, next) => {
     `, params);
 
     res.json({ events: result.rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/organizer/activities - Paginated full recent activity records
+router.get('/activities', auth, requireOrganizer, async (req, res, next) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const offset = (page - 1) * limit;
+
+    const countRes = await pool.query(
+      'SELECT COUNT(*) FROM activity_history WHERE user_id = $1',
+      [req.user.id]
+    );
+    const totalRecords = parseInt(countRes.rows[0].count || 0);
+    const totalPages = Math.ceil(totalRecords / limit) || 1;
+
+    const result = await pool.query(`
+      SELECT id, action_type, description, event_id, created_at
+      FROM activity_history
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+      LIMIT $2 OFFSET $3
+    `, [req.user.id, limit, offset]);
+
+    res.json({
+      activities: result.rows,
+      page,
+      totalPages,
+      totalRecords
+    });
   } catch (err) {
     next(err);
   }

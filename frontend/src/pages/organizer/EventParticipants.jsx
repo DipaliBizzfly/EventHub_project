@@ -15,10 +15,12 @@ export const EventParticipants = () => {
     participants: []
   });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [selectedParticipant, setSelectedParticipant] = useState(null);
   const [toggleLoading, setToggleLoading] = useState(null);
 
-  const isEnded = data.event_status === 'ended';
+  const isEnded = data?.event_status === 'ended';
+  const isCancelled = data?.event_status === 'cancelled';
 
   // Filters (Requirement 6)
   const [searchFilter, setSearchFilter] = useState('');
@@ -37,10 +39,20 @@ export const EventParticipants = () => {
       });
       if (res.ok) {
         const json = await res.json();
-        setData(json);
+        setData({
+          event_title: json.event_title || '',
+          event_status: json.event_status || 'upcoming',
+          summary: json.summary || { total_registered: 0, cancelled_count: 0, attended: 0, not_attended: 0 },
+          participants: Array.isArray(json.participants) ? json.participants : []
+        });
+        setError('');
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        setError(errJson.error || 'Failed to load participants for this event.');
       }
     } catch (err) {
       console.error(err);
+      setError('Network error while loading participants.');
     } finally {
       setLoading(false);
     }
@@ -85,6 +97,27 @@ export const EventParticipants = () => {
     );
   }
 
+  if (error) {
+    return (
+      <div>
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: '20px' }}>
+          <button 
+            className="btn btn-secondary btn-sm"
+            onClick={() => navigate(-1)}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
+          >
+            ← Back
+          </button>
+        </div>
+        <div className="empty-state">
+          <div className="empty-state-icon">⚠️</div>
+          <h3>Unable to load participants</h3>
+          <p>{error}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
@@ -109,36 +142,38 @@ export const EventParticipants = () => {
         </div>
       </div>
 
-      {/* Attendance Summary Reconciliation Box (Section 6.1 table) */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-        <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--accent)' }}>
-          <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>ACTIVE REGISTERED</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-            {data.summary.total_registered}
+      {/* Attendance Summary Reconciliation Box - Hide completely for Cancelled Events */}
+      {data.event_status !== 'cancelled' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+          <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--accent)' }}>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>ACTIVE REGISTERED</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {data.summary.total_registered}
+            </div>
           </div>
-        </div>
 
-        <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--danger)' }}>
-          <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>CANCELLED REGISTRATIONS</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--danger)' }}>
-            {data.summary.cancelled_count || 0}
+          <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--danger)' }}>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>CANCELLED REGISTRATIONS</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--danger)' }}>
+              {data.summary.cancelled_count || 0}
+            </div>
           </div>
-        </div>
 
-        <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--success)' }}>
-          <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>TOTAL ATTENDED</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--success)' }}>
-            {data.summary.attended}
+          <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--success)' }}>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>TOTAL ATTENDED</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--success)' }}>
+              {data.summary.attended}
+            </div>
           </div>
-        </div>
 
-        <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--warning)' }}>
-          <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>TOTAL NOT ATTENDED</div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--warning)' }}>
-            {data.summary.not_attended}
+          <div className="card" style={{ padding: '20px', borderLeft: '4px solid var(--warning)' }}>
+            <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>TOTAL NOT ATTENDED</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--warning)' }}>
+              {data.summary.not_attended}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Participants Table with Filters */}
       <div className="card">
@@ -209,8 +244,8 @@ export const EventParticipants = () => {
                     <th>Mobile</th>
                     <th>Registration Status</th>
                     <th>Registered At</th>
-                    <th>Attendance</th>
-                    {!isEnded && <th style={{ textAlign: 'right' }}>Actions</th>}
+                    {!isCancelled && <th>Attendance</th>}
+                    {!isEnded && !isCancelled && <th style={{ textAlign: 'right' }}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -245,16 +280,22 @@ export const EventParticipants = () => {
                           )}
                         </td>
                         <td>{formatDateTime(p.registered_at)}</td>
-                        <td>
-                          {isCancelled ? (
-                            <span className="badge badge-ended">N/A</span>
-                          ) : (
-                            <span className={`badge badge-${p.attendance_status === 'attended' ? 'success' : 'ended'}`}>
-                              {p.attendance_status === 'attended' ? 'Attended' : 'Not Attended'}
-                            </span>
-                          )}
-                        </td>
-                        {!isEnded && (
+                        {!isCancelled && (
+                          <td>
+                            {isRegCancelled ? (
+                              <span className="badge badge-ended">N/A</span>
+                            ) : p.attendance_status === 'attended' ? (
+                              <span className="badge badge-success">Attended</span>
+                            ) : isEnded ? (
+                              <span className="badge badge-ended">Not Attended</span>
+                            ) : (
+                              <span className="badge badge-upcoming" style={{ background: '#f5f4fb', color: '#6e3aec' }}>
+                                Pending
+                              </span>
+                            )}
+                          </td>
+                        )}
+                        {!isEnded && !isCancelled && (
                           <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                             {!isCancelled && (
                               <button

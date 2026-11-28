@@ -1,4 +1,5 @@
 const express = require('express');
+const bcrypt = require('bcryptjs');
 const pool = require('../db/pool');
 const { auth } = require('../middleware/auth');
 
@@ -71,6 +72,56 @@ router.put('/preferences', auth, async (req, res, next) => {
     );
 
     res.json({ theme });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/users/update-password
+router.put('/update-password', auth, async (req, res, next) => {
+  try {
+    const { current_password, new_password, confirm_new_password } = req.body;
+
+    if (!current_password || !new_password || !confirm_new_password) {
+      return res.status(400).json({ error: 'All three password fields are mandatory.' });
+    }
+
+    if (new_password !== confirm_new_password) {
+      return res.status(400).json({ error: 'Confirm New Password must match New Password.' });
+    }
+
+    if (new_password.length < 6) {
+      return res.status(400).json({ error: 'New Password must be at least 6 characters long.' });
+    }
+
+    if (current_password === new_password) {
+      return res.status(400).json({ error: 'New Password cannot be the same as your Current Password.' });
+    }
+
+    // Retrieve user's current password hash
+    const userRes = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const isMatch = await bcrypt.compare(current_password, userRes.rows[0].password_hash);
+    if (!isMatch) {
+      return res.status(400).json({ error: 'Your current password is incorrect. Please try again.' });
+    }
+
+    const newHash = await bcrypt.hash(new_password, 10);
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [newHash, req.user.id]);
+
+    // Create security notification
+    try {
+      await pool.query(
+        `INSERT INTO notifications (recipient_id, type, title, message)
+         VALUES ($1, 'system', 'Password Updated Successfully', 'Your account password was recently changed. If you did not make this change, please contact support immediately.')`,
+        [req.user.id]
+      );
+    } catch (_) {}
+
+    res.json({ success: true, message: 'Your password has been updated successfully.' });
   } catch (err) {
     next(err);
   }

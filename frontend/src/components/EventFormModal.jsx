@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { toDatetimeLocalValue } from '../utils/formatters';
 
 export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, title = 'Create Event' }) => {
@@ -28,6 +29,10 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+
+  // Dynamic today's date formatted as YYYY-MM-DD
+  const todayDateString = new Date().toISOString().split('T')[0];
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -37,7 +42,7 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
     }));
   };
 
-  const handleSubmit = async (e) => {
+  const handleInitialValidate = (e) => {
     e.preventDefault();
     setError('');
 
@@ -48,9 +53,8 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
     if (!formData.event_date) return setError('Event Date is required.');
 
     // Prevent past dates
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (formData.event_date < todayStr) {
-      return setError('Event Date cannot be in the past. Please select today or a future date.');
+    if (formData.event_date < todayDateString) {
+      return setError('Past dates are not allowed. Please select today or a future date.');
     }
 
     if (!formData.start_time || !formData.end_time) return setError('Start Time and End Time are required.');
@@ -60,11 +64,19 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
       return setError('Amount per person is required when Money Collection is enabled.');
     }
 
+    // If all validation passes, show Confirmation Dialog
+    setConfirmModalOpen(true);
+  };
+
+  const executeEventSubmission = async () => {
     setSubmitting(true);
+    setError('');
     try {
       await onSubmit(formData);
+      setConfirmModalOpen(false);
       onClose();
     } catch (err) {
+      setConfirmModalOpen(false);
       setError(err.message || 'Operation failed.');
     } finally {
       setSubmitting(false);
@@ -79,7 +91,7 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
           <button className="icon-btn" onClick={onClose} disabled={submitting}>✕</button>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ overflowY: 'auto', padding: '20px 24px', flex: 1 }}>
+        <form onSubmit={handleInitialValidate} style={{ overflowY: 'auto', padding: '20px 24px', flex: 1 }}>
           {error && <div className="alert alert-error">{error}</div>}
 
           {/* Core Info */}
@@ -321,6 +333,18 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
             </button>
           </div>
         </form>
+
+        {/* Confirmation Dialog before creating event */}
+        <ConfirmDialog
+          isOpen={confirmModalOpen}
+          title="Create Event"
+          message="Are you sure you want to create this event?"
+          confirmText="Create Event"
+          cancelText="Cancel"
+          onConfirm={executeEventSubmission}
+          onCancel={() => setConfirmModalOpen(false)}
+          loading={submitting}
+        />
       </div>
     </div>
   );

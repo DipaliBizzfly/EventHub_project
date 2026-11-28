@@ -345,8 +345,12 @@ export const EventDetails = () => {
                           <td>
                             {p.attendance_status === 'attended' ? (
                               <span className="badge badge-running">✓ Attended</span>
-                            ) : (
+                            ) : event.status === 'ended' ? (
                               <span className="badge badge-ended">Not Attended</span>
+                            ) : (
+                              <span className="badge badge-upcoming" style={{ background: '#f5f4fb', color: '#6e3aec' }}>
+                                Pending
+                              </span>
                             )}
                           </td>
                         )}
