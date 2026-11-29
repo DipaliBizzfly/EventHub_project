@@ -63,6 +63,8 @@ export const OrganizerOverview = () => {
 
   useEffect(() => {
     fetchOverview();
+    const refreshTimer = window.setInterval(fetchOverview, 10000);
+    return () => window.clearInterval(refreshTimer);
   }, [token]);
 
   const openFullRecords = () => {
@@ -93,7 +95,7 @@ export const OrganizerOverview = () => {
           count={data.total_events}
           subtitle="Total events created to date"
           icon="📋"
-          color="#2563eb"
+          color="#A94442"
           bg="var(--accent-light)"
           onClick={() => navigate('/organizer/events')}
         />
@@ -103,7 +105,7 @@ export const OrganizerOverview = () => {
           count={data.upcoming_events}
           subtitle="Count of future upcoming events"
           icon="🚀"
-          color="#3b82f6"
+          color="#B85C5C"
           bg="var(--status-upcoming-bg)"
           onClick={() => navigate('/organizer/events?status=upcoming')}
         />
@@ -123,7 +125,7 @@ export const OrganizerOverview = () => {
           count={data.ended_events}
           subtitle="Count of events whose scheduled time has passed"
           icon="🏁"
-          color="#6b7280"
+          color="#754242"
           bg="var(--status-ended-bg)"
           onClick={() => navigate('/organizer/history?event_status=ended')}
         />
@@ -138,15 +140,6 @@ export const OrganizerOverview = () => {
           onClick={() => navigate('/organizer/history?event_status=cancelled')}
         />
 
-        <KPICard 
-          title="Recent Activity"
-          count={data.recent_activity.length}
-          subtitle="Recent Organizer actions"
-          icon="📜"
-          color="#0891b2"
-          bg="var(--info-bg)"
-          onClick={() => navigate('/organizer/history')}
-        />
       </div>
 
       {/* Recent Activity Section */}

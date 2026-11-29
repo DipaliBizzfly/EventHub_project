@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatDateTime } from '../../utils/formatters';
+import { FilterToolbar } from '../../components/ui/FilterToolbar';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 
 export const EventParticipants = () => {
   const { id } = useParams();
@@ -26,6 +28,11 @@ export const EventParticipants = () => {
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [attendanceFilter, setAttendanceFilter] = useState('');
+  const [sortBy, setSortBy] = useState('name-asc');
+  const sortedParticipants = useMemo(() => [...data.participants].sort((left, right) => {
+    const order = (left.snapshot_name || '').localeCompare(right.snapshot_name || '');
+    return sortBy === 'name-desc' ? -order : order;
+  }), [data.participants, sortBy]);
 
   const fetchParticipants = async () => {
     try {
@@ -175,59 +182,44 @@ export const EventParticipants = () => {
         </div>
       )}
 
-      {/* Participants Table with Filters */}
+      <FilterToolbar
+        search={searchFilter}
+        onSearch={setSearchFilter}
+        searchPlaceholder="Search participant name, email, or mobile..."
+        activeCount={[searchFilter, statusFilter, attendanceFilter].filter(Boolean).length}
+        onClear={() => { setSearchFilter(''); setStatusFilter(''); setAttendanceFilter(''); }}
+        sortValue={sortBy}
+        onSortChange={setSortBy}
+        sortOptions={[
+          { value: 'name-asc', label: 'Name: A to Z' },
+          { value: 'name-desc', label: 'Name: Z to A' }
+        ]}
+      >
+        <div className="filter-popover-grid">
+          <label className="filter-field">
+            <span>Registration status</span>
+            <CustomSelect className="form-control-select" ariaLabel="Registration status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} options={[
+              { value: '', label: 'All statuses' }, { value: 'active', label: 'Active only' }, { value: 'cancelled', label: 'Cancelled only' }
+            ]} />
+          </label>
+          <label className="filter-field">
+            <span>Attendance</span>
+            <CustomSelect className="form-control-select" ariaLabel="Attendance" value={attendanceFilter} onChange={(event) => setAttendanceFilter(event.target.value)} options={[
+              { value: '', label: 'All attendance' }, { value: 'attended', label: 'Attended' }, { value: 'not_attended', label: 'Not attended' }
+            ]} />
+          </label>
+        </div>
+      </FilterToolbar>
+
       <div className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div className="card-header">
           <div>
             <div className="card-title">Participant Roster</div>
             <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
               Showing {data.participants.length} record(s) • Click any row for complete snapshot
             </span>
           </div>
-
-          {/* Useful Filters (Requirement 6) */}
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <input 
-              type="text" 
-              className="form-control" 
-              style={{ width: '180px', padding: '6px 10px', fontSize: '0.8125rem' }} 
-              placeholder="Search name, email, mobile..." 
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-            />
-            <select
-              className="form-control"
-              style={{ width: '150px', padding: '6px 10px', fontSize: '0.8125rem' }}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="">All Statuses</option>
-              <option value="active">Active Only</option>
-              <option value="cancelled">Cancelled Only</option>
-            </select>
-            <select
-              className="form-control"
-              style={{ width: '150px', padding: '6px 10px', fontSize: '0.8125rem' }}
-              value={attendanceFilter}
-              onChange={(e) => setAttendanceFilter(e.target.value)}
-            >
-              <option value="">All Attendance</option>
-              <option value="attended">Attended</option>
-              <option value="not_attended">Not Attended</option>
-            </select>
-            {(searchFilter || statusFilter || attendanceFilter) && (
-              <button 
-                className="btn btn-ghost btn-sm" 
-                style={{ fontSize: '0.75rem' }}
-                onClick={() => { setSearchFilter(''); setStatusFilter(''); setAttendanceFilter(''); }}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="card-body" style={{ padding: 0 }}>
+        </div>        <div className="card-body" style={{ padding: 0 }}>
           {data.participants.length === 0 ? (
             <div className="empty-state">
               <div className="empty-state-icon">👥</div>
@@ -249,7 +241,7 @@ export const EventParticipants = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.participants.map(p => {
+                  {sortedParticipants.map(p => {
                     const isCancelled = p.registration_status === 'cancelled';
 
                     return (
@@ -289,7 +281,7 @@ export const EventParticipants = () => {
                             ) : isEnded ? (
                               <span className="badge badge-ended">Not Attended</span>
                             ) : (
-                              <span className="badge badge-upcoming" style={{ background: '#f5f4fb', color: '#6e3aec' }}>
+                              <span className="badge badge-upcoming" style={{ background: '#FFF5EB', color: '#A94442' }}>
                                 Pending
                               </span>
                             )}

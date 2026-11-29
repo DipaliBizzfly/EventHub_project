@@ -60,6 +60,12 @@ export const Icon = ({ name, size = 18, color = 'currentColor', className = '' }
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
         </svg>
       );
+    case 'filter':
+      return (
+        <svg {...props}>
+          <polygon points="4 5 20 5 14 12 14 19 10 21 10 12 4 5" />
+        </svg>
+      );
     case 'plus':
       return (
         <svg {...props}>
@@ -85,6 +91,49 @@ export const Icon = ({ name, size = 18, color = 'currentColor', className = '' }
         <svg {...props}>
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
           <circle cx="12" cy="12" r="3" />
+        </svg>
+      );
+    case 'eye-off':
+      return (
+        <svg {...props}>
+          <path d="M3 3l18 18" />
+          <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+          <path d="M9.9 5.2A11.3 11.3 0 0 1 12 5c7 0 11 7 11 7a15.8 15.8 0 0 1-3.2 4.1" />
+          <path d="M6.6 6.6C3.7 8.4 1 12 1 12s4 7 11 7c1.1 0 2.1-.2 3-.5" />
+        </svg>
+      );
+    case 'mail':
+      return (
+        <svg {...props}>
+          <rect x="2" y="4" width="20" height="16" rx="2" />
+          <polyline points="22 6 12 13 2 6" />
+        </svg>
+      );
+    case 'lock':
+      return (
+        <svg {...props}>
+          <rect x="3" y="11" width="18" height="11" rx="2" />
+          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          <path d="M12 15v3" />
+        </svg>
+      );
+    case 'chart':
+      return (
+        <svg {...props}>
+          <path d="M4 20V13h4v7M10 20V8h4v12M16 20V4h4v16" />
+        </svg>
+      );
+    case 'sun':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+        </svg>
+      );
+    case 'moon':
+      return (
+        <svg {...props}>
+          <path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5z" />
         </svg>
       );
     case 'edit':
@@ -170,6 +219,13 @@ export const Icon = ({ name, size = 18, color = 'currentColor', className = '' }
         <svg {...props}>
           <line x1="12" y1="19" x2="12" y2="5" />
           <polyline points="5 12 12 5 19 12" />
+        </svg>
+      );
+    case 'arrow-right':
+      return (
+        <svg {...props}>
+          <line x1="5" y1="12" x2="19" y2="12" />
+          <polyline points="12 5 19 12 12 19" />
         </svg>
       );
     default:

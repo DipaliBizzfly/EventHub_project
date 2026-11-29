@@ -1,28 +1,44 @@
+# Dependencies
+**/node_modules/
 
-# Node dependencies
-node_modules/
-
-# Environment variables and secrets
+# Local environment files and secrets
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
-# Build files
-dist/
-build/
-.next/
+# Build and tool output
+**/dist/
+**/build/
+**/.vite/
+**/coverage/
+**/.nyc_output/
+**/playwright-report/
+**/test-results/
 
-# Logs
+# Logs and process artifacts
 *.log
 npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.pid
+*.seed
 
-# Coverage
-coverage/
+# Local databases, dumps and uploaded/runtime data
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.backup
 
-# IDE files
+# Editor and operating-system files
 .vscode/
 .idea/
-
-# Operating system
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.swp
+*.swo

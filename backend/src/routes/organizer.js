@@ -14,7 +14,14 @@ router.get('/overview', auth, requireOrganizer, async (req, res, next) => {
       `SELECT
         COUNT(*) FILTER (WHERE TRUE) AS total_events,
         COUNT(*) FILTER (WHERE status = 'upcoming') AS upcoming_events,
-        COUNT(*) FILTER (WHERE status = 'running') AS running_events,
+        COUNT(*) FILTER (
+          WHERE status <> 'cancelled'
+            AND event_date + start_time <= LOCALTIMESTAMP
+            AND event_date + end_time + CASE
+              WHEN end_time < start_time THEN INTERVAL '1 day'
+              ELSE INTERVAL '0 day'
+            END > LOCALTIMESTAMP
+        ) AS running_events,
         COUNT(*) FILTER (WHERE status = 'ended') AS ended_events,
         COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled_events
        FROM events WHERE organizer_id = $1`,
@@ -56,11 +63,20 @@ router.get('/events', auth, requireOrganizer, async (req, res, next) => {
     let paramIdx = 2;
 
     if (status) {
-      whereClauses.push(`e.status = $${paramIdx++}`);
-      params.push(status);
+      if (status === 'running') {
+        whereClauses.push(`e.status <> 'cancelled'`);
+        whereClauses.push(`e.event_date + e.start_time <= LOCALTIMESTAMP`);
+        whereClauses.push(`e.event_date + e.end_time + CASE
+          WHEN e.end_time < e.start_time THEN INTERVAL '1 day'
+          ELSE INTERVAL '0 day'
+        END > LOCALTIMESTAMP`);
+      } else {
+        whereClauses.push(`e.status = $${paramIdx++}`);
+        params.push(status);
+      }
     } else {
-      // By default, exclude cancelled events from active Events listing (cancelled move to History)
-      whereClauses.push(`e.status != 'cancelled'`);
+      // Historical events belong in History, not the active Events listing.
+      whereClauses.push(`e.status NOT IN ('ended', 'cancelled')`);
     }
     if (search) {
       whereClauses.push(`e.title ILIKE $${paramIdx++}`);
@@ -85,7 +101,7 @@ router.get('/events', auth, requireOrganizer, async (req, res, next) => {
     }
 
     const query = `
-      SELECT e.id, e.title, e.description, e.status, e.event_date, e.start_time, e.end_time,
+      SELECT e.id, e.title, e.description, ${status === 'running' ? "'running'" : 'e.status'} AS status, e.event_date, e.start_time, e.end_time,
              e.event_type, e.city, e.location, e.venue_name, e.full_address,
              e.capacity, e.active_registrations, e.created_at,
              e.money_collection_enabled, e.amount_per_person, e.currency,

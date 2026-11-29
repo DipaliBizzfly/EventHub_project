@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { Login } from './pages/Login';
@@ -18,9 +18,14 @@ import { ParticipantLayout } from './pages/participant/ParticipantLayout';
 import { ParticipantOverview } from './pages/participant/Overview';
 import { BrowseEvents } from './pages/participant/BrowseEvents';
 import { ParticipantHistory } from './pages/participant/History';
+import { LandingPage } from './pages/LandingPage';
+import { LegalPage } from './pages/LegalPage';
+import { ReceptionistLayout } from './pages/receptionist/ReceptionistLayout';
+import { ReceptionistEvents } from './pages/receptionist/ReceptionistEvents';
 
 const ProtectedRoute = ({ children, allowedRole }) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -31,11 +36,12 @@ const ProtectedRoute = ({ children, allowedRole }) => {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   if (allowedRole && user.role !== allowedRole) {
-    return <Navigate to={user.role === 'organizer' ? '/organizer/overview' : '/participant/overview'} replace />;
+    const roleHome = user.role === 'organizer' ? '/organizer/overview' : user.role === 'receptionist' ? '/receptionist/events' : '/participant/overview';
+    return <Navigate to={roleHome} replace />;
   }
 
   return children;
@@ -47,7 +53,10 @@ export const App = () => {
       <AuthProvider>
         <ThemeProvider>
           <Routes>
+            <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/terms" element={<LegalPage document="terms" />} />
+            <Route path="/privacy" element={<LegalPage document="privacy" />} />
 
             {/* Organizer Routes */}
             <Route 
@@ -83,8 +92,21 @@ export const App = () => {
               <Route path="settings" element={<Settings />} />
             </Route>
 
+            {/* Receptionist read-only event access */}
+            <Route
+              path="/receptionist"
+              element={
+                <ProtectedRoute allowedRole="receptionist">
+                  <ReceptionistLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="events" replace />} />
+              <Route path="events" element={<ReceptionistEvents />} />
+            </Route>
+
             {/* Catch-all redirection */}
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ThemeProvider>
       </AuthProvider>

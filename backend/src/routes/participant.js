@@ -87,7 +87,7 @@ router.get('/events', auth, requireParticipant, async (req, res, next) => {
     }
 
     const query = `
-      SELECT e.id, e.title, e.description, e.event_type, e.event_date,
+      SELECT e.id, e.title, e.description, e.event_type, e.event_date::text AS event_date,
              e.start_time, e.end_time, e.registration_deadline,
              e.venue_name, e.city, e.location, e.full_address,
              e.capacity,

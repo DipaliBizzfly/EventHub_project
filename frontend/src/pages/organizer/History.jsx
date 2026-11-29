@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatDate } from '../../utils/formatters';
+import { FilterToolbar } from '../../components/ui/FilterToolbar';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 
 export const OrganizerHistory = () => {
   const { token } = useAuth();
@@ -17,6 +19,7 @@ export const OrganizerHistory = () => {
   // Filters (Requirement 5 & 6)
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [sortBy, setSortBy] = useState('date-desc');
 
   useEffect(() => {
     setStatusFilter(initialStatus);
@@ -39,6 +42,8 @@ export const OrganizerHistory = () => {
       }
     };
     fetchHistory();
+    const refreshTimer = window.setInterval(fetchHistory, 30000);
+    return () => window.clearInterval(refreshTimer);
   }, [token]);
 
   const filteredHistory = history.filter(ev => {
@@ -53,6 +58,11 @@ export const OrganizerHistory = () => {
     }
     return true;
   });
+  const sortedHistory = useMemo(() => [...filteredHistory].sort((left, right) => {
+    if (sortBy === 'title-asc') return (left.title || '').localeCompare(right.title || '');
+    const order = (left.event_date || '').localeCompare(right.event_date || '');
+    return sortBy === 'date-asc' ? order : -order;
+  }), [filteredHistory, sortBy]);
 
   return (
     <div>
@@ -61,47 +71,39 @@ export const OrganizerHistory = () => {
         <p>Complete historical log of past and cancelled event records.</p>
       </div>
 
+      <FilterToolbar
+        search={searchFilter}
+        onSearch={setSearchFilter}
+        searchPlaceholder="Search event title, city, or venue..."
+        activeCount={[searchFilter, statusFilter].filter(Boolean).length}
+        onClear={() => { setSearchFilter(''); setStatusFilter(''); }}
+        sortValue={sortBy}
+        onSortChange={setSortBy}
+        sortOptions={[
+          { value: 'date-desc', label: 'Date: latest' },
+          { value: 'date-asc', label: 'Date: earliest' },
+          { value: 'title-asc', label: 'Title: A to Z' }
+        ]}
+      >
+        <div className="filter-popover-grid">
+          <label className="filter-field">
+            <span>Event status</span>
+            <CustomSelect className="form-control-select" ariaLabel="Event status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} options={[
+              { value: '', label: 'All statuses' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'ended', label: 'Ended' }
+            ]} />
+          </label>
+        </div>
+      </FilterToolbar>
+
       <div className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div className="card-header">
           <div>
             <div className="card-title">Archived Events Records</div>
             <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
               Showing {filteredHistory.length} of {history.length} record(s)
             </span>
           </div>
-
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <input 
-              type="text" 
-              className="form-control" 
-              style={{ width: '180px', padding: '6px 10px', fontSize: '0.8125rem' }} 
-              placeholder="Search title or city..." 
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-            />
-            <select
-              className="form-control"
-              style={{ width: '150px', padding: '6px 10px', fontSize: '0.8125rem' }}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="">All Statuses</option>
-              <option value="cancelled">Cancelled</option>
-              <option value="ended">Ended</option>
-            </select>
-            {(searchFilter || statusFilter) && (
-              <button 
-                className="btn btn-ghost btn-sm" 
-                style={{ fontSize: '0.75rem' }}
-                onClick={() => { setSearchFilter(''); setStatusFilter(''); }}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="card-body" style={{ padding: 0 }}>
+        </div>        <div className="card-body" style={{ padding: 0 }}>
           {loading ? (
             <div className="loading-center">
               <div className="spinner" />
@@ -127,7 +129,7 @@ export const OrganizerHistory = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredHistory.map(ev => {
+                  {sortedHistory.map(ev => {
                     const isCancelled = ev.status === 'cancelled';
 
                     return (

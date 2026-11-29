@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { DateTimePicker, TimePicker } from './ui/DateTimePicker';
+import { CustomSelect } from './ui/CustomSelect';
+import { Icon } from './ui/Icon';
 import { toDatetimeLocalValue } from '../utils/formatters';
 
 export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, title = 'Create Event' }) => {
-  if (!isOpen) return null;
-
   const [formData, setFormData] = useState({
     title: initialData?.title || '',
     description: initialData?.description || '',
@@ -28,11 +30,28 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
   });
 
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
 
-  // Dynamic today's date formatted as YYYY-MM-DD
-  const todayDateString = new Date().toISOString().split('T')[0];
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const body = document.body;
+    const previousOverflow = body.style.overflow;
+    const previousPaddingRight = body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    const currentPadding = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+    body.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) body.style.paddingRight = `${currentPadding + scrollbarWidth}px`;
+    return () => {
+      body.style.overflow = previousOverflow;
+      body.style.paddingRight = previousPaddingRight;
+    };
+  }, [isOpen]);
+
+  // Use the organizer's local calendar date for both date restrictions.
+  const today = new Date();
+  const todayDateString = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`;
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -40,35 +59,42 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
       ...prev,
       [name]: type === 'checkbox' ? checked : value
     }));
+    if (fieldErrors[name]) setFieldErrors((previous) => ({ ...previous, [name]: '' }));
   };
 
   const handleInitialValidate = (e) => {
     e.preventDefault();
     setError('');
-
-    // Client validation
-    if (!formData.title.trim()) return setError('Event Title is required.');
-    if (!formData.venue_name.trim()) return setError('Venue Name is required.');
-    if (!formData.city.trim()) return setError('City is required.');
-    if (!formData.event_date) return setError('Event Date is required.');
-
-    // Prevent past dates
-    if (formData.event_date < todayDateString) {
-      return setError('Past dates are not allowed. Please select today or a future date.');
+    const nextErrors = {};
+    if (!formData.title.trim()) nextErrors.title = 'Event Title is required.';
+    if (!formData.venue_name.trim()) nextErrors.venue_name = 'Venue Name is required.';
+    if (!formData.city.trim()) nextErrors.city = 'City is required.';
+    if (!formData.event_date) nextErrors.event_date = 'Event Date is required.';
+    else if (formData.event_date < todayDateString) nextErrors.event_date = 'Past dates are not allowed. Please select today or a future date.';
+    if (!formData.start_time) nextErrors.start_time = 'Start Time is required.';
+    if (!formData.end_time) nextErrors.end_time = 'End Time is required.';
+    if (!formData.registration_deadline) nextErrors.registration_deadline = 'Last Registration Date & Time is required.';
+    else {
+      const registrationDate = formData.registration_deadline.split('T')[0];
+      if (registrationDate < todayDateString) {
+        nextErrors.registration_deadline = 'Last registration date cannot be before today. Please select a valid date.';
+      } else if (formData.event_date && registrationDate > formData.event_date) {
+        nextErrors.registration_deadline = 'Last registration date cannot be later than the event date. Please select a valid date.';
+      }
     }
-
-    if (!formData.start_time || !formData.end_time) return setError('Start Time and End Time are required.');
-    if (!formData.registration_deadline) return setError('Last Registration Date & Time is required.');
-
-    // Validate Last Registration Date Against Event Date
-    const deadlineDatePart = formData.registration_deadline.split('T')[0];
-    if (deadlineDatePart > formData.event_date) {
-      return setError('Last registration date cannot be later than the event date. Please select a valid date.');
-    }
-
-    if (!formData.capacity || Number(formData.capacity) <= 0) return setError('Capacity must be greater than 0.');
+    if (!formData.capacity || Number(formData.capacity) <= 0) nextErrors.capacity = 'Capacity must be greater than 0.';
     if (formData.enable_money_collection && (!formData.amount_per_person || Number(formData.amount_per_person) <= 0)) {
-      return setError('Amount per person is required when Money Collection is enabled.');
+      nextErrors.amount_per_person = 'Amount per person is required when Money Collection is enabled.';
+    }
+    setFieldErrors(nextErrors);
+    const firstInvalid = Object.keys(nextErrors)[0];
+    if (firstInvalid) {
+      requestAnimationFrame(() => {
+        const field = document.querySelector(`[data-field="${firstInvalid}"]`);
+        field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        field?.querySelector('input,textarea,button')?.focus({ preventScroll: true });
+      });
+      return;
     }
 
     // If all validation passes, show Confirmation Dialog
@@ -90,29 +116,34 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
     }
   };
 
-  return (
-    <div className="modal-overlay">
-      <div className="modal" style={{ maxWidth: '680px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-        <div className="modal-header">
-          <h3>{title}</h3>
+  if (!isOpen) return null;
+
+  return createPortal(
+    <>
+      <div className="modal-overlay event-form-overlay">
+      <div className="modal event-form-modal" role="dialog" aria-modal="true" aria-labelledby="event-form-title">
+        <div className="modal-header event-form-header">
+          <h3 id="event-form-title">{title}</h3>
           <button className="icon-btn" onClick={onClose} disabled={submitting}>✕</button>
         </div>
 
-        <form onSubmit={handleInitialValidate} style={{ overflowY: 'auto', padding: '20px 24px', flex: 1 }}>
+        <form id="event-form" className="event-form-body" noValidate onSubmit={handleInitialValidate}>
           {error && <div className="alert alert-error">{error}</div>}
 
           {/* Core Info */}
-          <div className="form-group">
+          <div className={`form-group${fieldErrors.title ? ' has-field-error' : ''}`} data-field="title">
             <label className="form-label">Event Title <span className="required">*</span></label>
             <input 
               type="text" 
               name="title" 
-              className="form-control" 
+              className={`form-control${fieldErrors.title ? ' is-invalid' : ''}`}
+              aria-invalid={Boolean(fieldErrors.title)}
               value={formData.title} 
               onChange={handleChange} 
               placeholder="e.g. Annual Developers Conference 2026"
               required 
             />
+            {fieldErrors.title && <span className="form-field-error" role="alert">{fieldErrors.title}</span>}
           </div>
 
           <div className="form-group">
@@ -127,7 +158,7 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+          <div className="event-form-two-column" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
             <div className="form-group">
               <label className="form-label">Event Type</label>
               <input 
@@ -139,99 +170,117 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
                 placeholder="e.g. Workshop, Seminar, Meetup" 
               />
             </div>
-            <div className="form-group">
+            <div className={`form-group${fieldErrors.capacity ? ' has-field-error' : ''}`} data-field="capacity">
               <label className="form-label">Capacity <span className="required">*</span></label>
               <input 
                 type="number" 
                 name="capacity" 
-                className="form-control" 
+                className={`form-control${fieldErrors.capacity ? ' is-invalid' : ''}`}
+                aria-invalid={Boolean(fieldErrors.capacity)}
                 value={formData.capacity} 
                 onChange={handleChange} 
                 min={1} 
                 required 
               />
+              {fieldErrors.capacity && <span className="form-field-error" role="alert">{fieldErrors.capacity}</span>}
             </div>
           </div>
 
           {/* Dates & Deadlines */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-            <div className="form-group">
+          <div className="event-date-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+            <div className={`form-group${fieldErrors.event_date ? ' has-field-error' : ''}`} data-field="event_date">
               <label className="form-label">Event Date <span className="required">*</span></label>
-              <input 
-                type="date" 
-                name="event_date" 
-                className="form-control" 
-                min={new Date().toISOString().split('T')[0]}
-                value={formData.event_date} 
-                onChange={handleChange} 
-                required 
+              <DateTimePicker
+                name="event_date"
+                value={formData.event_date}
+                min={todayDateString}
+                onChange={handleChange}
+                placeholder="Select event date"
+                required
+                invalid={Boolean(fieldErrors.event_date)}
               />
+              {fieldErrors.event_date && <span className="form-field-error" role="alert">{fieldErrors.event_date}</span>}
             </div>
-            <div className="form-group">
+            <div className={`form-group${fieldErrors.start_time ? ' has-field-error' : ''}`} data-field="start_time">
               <label className="form-label">Start Time <span className="required">*</span></label>
-              <input 
-                type="time" 
-                name="start_time" 
-                className="form-control" 
-                value={formData.start_time} 
-                onChange={handleChange} 
+              <TimePicker
+                name="start_time"
+                value={formData.start_time}
+                onChange={handleChange}
+                invalid={Boolean(fieldErrors.start_time)}
                 required 
               />
+              {fieldErrors.start_time && <span className="form-field-error" role="alert">{fieldErrors.start_time}</span>}
             </div>
-            <div className="form-group">
+            <div className={`form-group${fieldErrors.end_time ? ' has-field-error' : ''}`} data-field="end_time">
               <label className="form-label">End Time <span className="required">*</span></label>
-              <input 
-                type="time" 
-                name="end_time" 
-                className="form-control" 
-                value={formData.end_time} 
-                onChange={handleChange} 
+              <TimePicker
+                name="end_time"
+                value={formData.end_time}
+                onChange={handleChange}
+                invalid={Boolean(fieldErrors.end_time)}
                 required 
               />
+              {fieldErrors.end_time && <span className="form-field-error" role="alert">{fieldErrors.end_time}</span>}
             </div>
           </div>
 
-          <div className="form-group">
+          <div className={`form-group${fieldErrors.registration_deadline ? ' has-field-error' : ''}`} data-field="registration_deadline">
             <label className="form-label">
               Last Registration Date & Time (Deadline) <span className="required">*</span>
             </label>
-            <input 
-              type="datetime-local" 
-              name="registration_deadline" 
-              className="form-control" 
+            <DateTimePicker
+              name="registration_deadline"
+              value={formData.registration_deadline}
+              min={todayDateString}
               max={formData.event_date ? `${formData.event_date}T23:59` : undefined}
-              value={formData.registration_deadline} 
-              onChange={handleChange} 
-              required 
+              onChange={handleChange}
+              showTime
+              required
+              placeholder="Select deadline date"
+              invalid={Boolean(fieldErrors.registration_deadline)}
             />
             <span className="form-hint">Registration closes automatically after this exact deadline. Must be on or before the Event Date.</span>
+            {fieldErrors.registration_deadline && <span className="form-field-error" role="alert">{fieldErrors.registration_deadline}</span>}
+          </div>
+
+          <div className="event-reminder-card">
+            <span className="event-reminder-icon"><Icon name="bell" size={19} /></span>
+            <label className="event-reminder-label">
+              <input type="checkbox" name="reminder_enabled" checked={formData.reminder_enabled} onChange={handleChange} />
+              <span><strong>24-Hour Reminder</strong><small>Send an automatic reminder to registered participants 24 hours before the event.</small></span>
+            </label>
           </div>
 
           {/* Location details */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-            <div className="form-group">
+          <div className="event-form-two-column" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+            <div className={`form-group${fieldErrors.venue_name ? ' has-field-error' : ''}`} data-field="venue_name">
               <label className="form-label">Venue Name <span className="required">*</span></label>
               <input 
                 type="text" 
                 name="venue_name" 
-                className="form-control" 
+                className={`form-control${fieldErrors.venue_name ? ' is-invalid' : ''}`}
+                aria-invalid={Boolean(fieldErrors.venue_name)}
                 value={formData.venue_name} 
                 onChange={handleChange} 
                 placeholder="e.g. Grand Convention Center" 
                 required
               />
+              {fieldErrors.venue_name && <span className="form-field-error" role="alert">{fieldErrors.venue_name}</span>}
             </div>
-            <div className="form-group">
+            <div className={`form-group${fieldErrors.city ? ' has-field-error' : ''}`} data-field="city">
               <label className="form-label">City <span className="required">*</span></label>
               <input 
                 type="text" 
                 name="city" 
-                className="form-control" 
+                className={`form-control${fieldErrors.city ? ' is-invalid' : ''}`}
+                aria-invalid={Boolean(fieldErrors.city)}
                 value={formData.city} 
                 onChange={handleChange} 
                 placeholder="e.g. San Francisco" 
                 required
               />
+              {fieldErrors.city && <span className="form-field-error" role="alert">{fieldErrors.city}</span>}
             </div>
           </div>
 
@@ -248,58 +297,35 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
           </div>
 
           {/* Checkboxes / Optional behaviors (Section 2.3, 2.4 & Page 5) */}
-          <div style={{ background: 'var(--bg-tertiary)', padding: '16px', borderRadius: 'var(--radius)', marginTop: '8px' }}>
+          <div className="event-option-card">
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: '10px' }}>
-              <input 
-                type="checkbox" 
-                name="reminder_enabled" 
-                checked={formData.reminder_enabled} 
-                onChange={handleChange} 
-              />
-              <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>
-                24-Hour Reminder (Send automatic reminder to registered participants 24h prior)
-              </span>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', marginBottom: '10px' }}>
-              <input 
-                type="checkbox" 
-                name="cancellation_cutoff_enabled" 
-                checked={formData.cancellation_cutoff_enabled} 
-                onChange={handleChange} 
-              />
+              <input type="checkbox" name="cancellation_cutoff_enabled" checked={formData.cancellation_cutoff_enabled} onChange={handleChange} />
               <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>
                 24-Hour Cancellation Cutoff (Block participant cancellation within 24h of start)
               </span>
             </label>
 
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-              <input 
-                type="checkbox" 
-                name="enable_money_collection" 
-                checked={formData.enable_money_collection} 
-                onChange={handleChange} 
-              />
+              <input type="checkbox" name="enable_money_collection" checked={formData.enable_money_collection} onChange={handleChange} />
               <span style={{ fontSize: '0.875rem', fontWeight: 500 }}>
                 Enable Money Collection (Collected at venue upon entry)
               </span>
             </label>
 
             {formData.enable_money_collection && (
-              <div style={{ marginLeft: '24px', marginTop: '12px', display: 'grid', gridTemplateColumns: '140px 1fr', gap: '12px' }}>
+              <div className="event-form-money-grid" style={{ marginLeft: '24px', marginTop: '12px', display: 'grid', gridTemplateColumns: '140px 1fr', gap: '12px' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Currency <span className="required">*</span></label>
-                  <select 
-                    name="currency" 
-                    className="form-control" 
-                    value={formData.currency} 
+                  <CustomSelect
+                    name="currency"
+                    className="form-control-select"
+                    value={formData.currency}
                     onChange={handleChange}
-                  >
-                    <option value="USD">USD ($)</option>
-                    <option value="INR">INR (₹)</option>
-                  </select>
+                    ariaLabel="Currency"
+                    options={[{ value: 'USD', label: 'USD ($)' }, { value: 'INR', label: 'INR (₹)' }]}
+                  />
                 </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
+                <div className={`form-group${fieldErrors.amount_per_person ? ' has-field-error' : ''}`} data-field="amount_per_person" style={{ marginBottom: 0 }}>
                   <label className="form-label">
                     Amount per Person ({formData.currency === 'INR' ? '₹' : '$'}) <span className="required">*</span>
                   </label>
@@ -316,7 +342,8 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
                       type="number" 
                       step="0.01" 
                       name="amount_per_person" 
-                      className="form-control" 
+                      className={`form-control${fieldErrors.amount_per_person ? ' is-invalid' : ''}`}
+                      aria-invalid={Boolean(fieldErrors.amount_per_person)}
                       style={{ paddingLeft: '28px' }}
                       value={formData.amount_per_person} 
                       onChange={handleChange} 
@@ -324,6 +351,7 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
                       required 
                     />
                   </div>
+                  {fieldErrors.amount_per_person && <span className="form-field-error" role="alert">{fieldErrors.amount_per_person}</span>}
                 </div>
                 <div style={{ gridColumn: 'span 2' }}>
                   <span className="form-hint">Fee is collected in-person at venue; no online payment processing.</span>
@@ -332,28 +360,37 @@ export const EventFormModal = ({ isOpen, onClose, onSubmit, initialData = null, 
             )}
           </div>
 
-          <div className="modal-footer" style={{ padding: '16px 0 0 0', marginTop: '20px' }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose} disabled={submitting}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
-              {submitting ? <div className="spinner spinner-sm" /> : (initialData ? 'Save Changes' : 'Create Event / Publish')}
-            </button>
-          </div>
         </form>
 
-        {/* Confirmation Dialog before creating event */}
+        <div className="modal-footer event-form-footer">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button type="submit" form="event-form" className="btn btn-primary btn-sm" disabled={submitting}>
+            {submitting ? <div className="spinner spinner-sm" /> : (initialData ? 'Save Changes' : 'Create Event / Publish')}
+          </button>
+        </div>
+
+      </div>
+      </div>
+
+      {/* Confirmation Dialog before creating event */}
         <ConfirmDialog
           isOpen={confirmModalOpen}
-          title="Create Event"
-          message="Are you sure you want to create this event?"
-          confirmText="Create Event"
+          overlayClassName="event-confirm-overlay"
+          dialogClassName={`event-confirm-dialog${initialData ? ' event-update-confirm-dialog' : ' event-create-confirm-dialog'}`}
+          title={initialData ? 'Update Event' : 'Create Event'}
+          message={initialData ? 'Are you sure you want to update this event?' : 'Are you sure you want to create this event?'}
+          confirmText={initialData ? 'Update Event' : 'Create Event'}
           cancelText="Cancel"
           onConfirm={executeEventSubmission}
           onCancel={() => setConfirmModalOpen(false)}
           loading={submitting}
+          headerIcon={initialData
+            ? <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="9" width="31" height="33" rx="5" /><path d="M6 19h31M15 5v8M28 5v8M25 34l12-12 6 6-12 12-8 2z" /></svg>
+            : <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="10" width="34" height="32" rx="5" /><path d="M7 20h34M16 6v8M32 6v8" /></svg>}
         />
-      </div>
-    </div>
+    </>,
+    document.body
   );
 };

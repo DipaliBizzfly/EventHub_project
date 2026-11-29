@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ConfirmDialog } from './ui/ConfirmDialog';
+import { CustomSelect } from './ui/CustomSelect';
 import { formatCurrency } from '../utils/formatters';
 
 export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) => {
-  if (!isOpen || !event) return null;
-
   const [formData, setFormData] = useState({
     first_name: user?.full_name?.split(' ')[0] || '',
     last_name: user?.full_name?.split(' ').slice(1).join(' ') || '',
@@ -19,6 +18,7 @@ export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) =>
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const submissionStarted = useRef(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -40,6 +40,8 @@ export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) =>
   };
 
   const handleConfirmRegistration = async () => {
+    if (submissionStarted.current) return;
+    submissionStarted.current = true;
     setSubmitting(true);
     try {
       await onSubmit(formData);
@@ -49,9 +51,12 @@ export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) =>
       setError(err.message || 'Registration failed.');
       setConfirmOpen(false);
     } finally {
+      submissionStarted.current = false;
       setSubmitting(false);
     }
   };
+
+  if (!isOpen || !event) return null;
 
   return (
     <>
@@ -128,13 +133,9 @@ export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) =>
 
             <div className="form-group">
               <label className="form-label">Gender</label>
-              <select name="gender" className="form-control" value={formData.gender} onChange={handleChange}>
-                <option value="Prefer not to say">Prefer not to say</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Non-binary">Non-binary</option>
-                <option value="Other">Other</option>
-              </select>
+              <CustomSelect name="gender" className="form-control-select" ariaLabel="Gender" value={formData.gender} onChange={handleChange} options={[
+                { value: 'Prefer not to say', label: 'Prefer not to say' }, { value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }, { value: 'Non-binary', label: 'Non-binary' }, { value: 'Other', label: 'Other' }
+              ]} />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
@@ -190,12 +191,14 @@ export const RegistrationModal = ({ isOpen, onClose, event, onSubmit, user }) =>
       <ConfirmDialog 
         isOpen={confirmOpen}
         title="Confirm Event Registration"
-        message={`Are you sure you want to register for "${event.title}"? Your contact details will be recorded for event check-in.`}
+        message="Are you sure you want to register for this event?"
         confirmText="Register"
         cancelText="Cancel"
         onConfirm={handleConfirmRegistration}
         onCancel={() => setConfirmOpen(false)}
         loading={submitting}
+        dialogClassName="registration-confirm-dialog"
+        headerIcon={<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="12" width="48" height="44" rx="8"/><path d="M8 25h48M20 7v12M44 7v12M23 39l6 6 13-14"/></svg>}
       />
     </>
   );

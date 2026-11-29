@@ -38,4 +38,11 @@ const requireParticipant = (req, res, next) => {
   next();
 };
 
-module.exports = { auth, requireOrganizer, requireParticipant };
+const requireReceptionist = (req, res, next) => {
+  if (req.user.role !== 'receptionist') {
+    return res.status(403).json({ error: 'Access denied: Receptionist only' });
+  }
+  next();
+};
+
+module.exports = { auth, requireOrganizer, requireParticipant, requireReceptionist };

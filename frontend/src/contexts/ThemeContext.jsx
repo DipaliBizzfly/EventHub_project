@@ -5,7 +5,7 @@ const ThemeContext = createContext(null);
 
 export const ThemeProvider = ({ children }) => {
   const { token, user } = useAuth();
-  const [theme, setTheme] = useState(localStorage.getItem('theme') || 'light');
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') === 'dark' ? 'dark' : 'light');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -22,7 +22,9 @@ export const ThemeProvider = ({ children }) => {
         if (res.ok) {
           const data = await res.json();
           if (data.theme && data.theme !== 'system') {
-            setTheme(data.theme);
+            const savedTheme = data.theme === 'dark' ? 'dark' : 'light';
+            setTheme(savedTheme);
+            localStorage.setItem('theme', savedTheme);
           }
         }
       } catch (e) {

@@ -28,9 +28,9 @@ export const NotificationPanel = ({
           width: '360px',
           maxHeight: '480px',
           background: 'var(--bg-card, #ffffff)',
-          border: '1px solid var(--border-subtle, #eae8f0)',
+          border: '1px solid var(--border-subtle, #EBD8C8)',
           borderRadius: '14px',
-          boxShadow: '0 12px 32px rgba(107, 53, 232, 0.12), 0 4px 12px rgba(0,0,0,0.06)',
+          boxShadow: '0 12px 32px rgba(85, 0, 0, 0.12), 0 4px 12px rgba(0,0,0,0.06)',
           zIndex: 1000,
           display: 'flex',
           flexDirection: 'column',
@@ -40,7 +40,7 @@ export const NotificationPanel = ({
         {/* Header */}
         <div style={{
           padding: '14px 18px',
-          borderBottom: '1px solid var(--border-subtle, #eae8f0)',
+          borderBottom: '1px solid var(--border-subtle, #EBD8C8)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -52,7 +52,7 @@ export const NotificationPanel = ({
             </span>
             {unreadCount > 0 && (
               <span style={{
-                background: '#6e3aec',
+                background: '#A94442',
                 color: '#ffffff',
                 fontSize: '0.72rem',
                 fontWeight: 700,
@@ -72,7 +72,7 @@ export const NotificationPanel = ({
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6e3aec',
+                  color: '#A94442',
                   fontSize: '0.76rem',
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -120,14 +120,14 @@ export const NotificationPanel = ({
                   onClick={() => onMarkAsRead(n.id)}
                   style={{
                     padding: '12px 18px',
-                    borderBottom: '1px solid var(--border-subtle, #f5f4f9)',
+                    borderBottom: '1px solid var(--border-subtle, #FFF5EB)',
                     cursor: 'pointer',
-                    background: isUnread ? 'var(--primary-purple-light, #f7f4fe)' : 'transparent',
+                    background: isUnread ? 'var(--primary-purple-light, #F8EDE0)' : 'transparent',
                     transition: 'background 0.15s ease',
                     position: 'relative'
                   }}
                   onMouseEnter={(e) => {
-                    if (!isUnread) e.currentTarget.style.background = 'var(--bg-app, #faf9fc)';
+                    if (!isUnread) e.currentTarget.style.background = 'var(--bg-app, #FFF5EB)';
                   }}
                   onMouseLeave={(e) => {
                     if (!isUnread) e.currentTarget.style.background = 'transparent';
@@ -137,7 +137,7 @@ export const NotificationPanel = ({
                     <div style={{
                       fontSize: '0.84rem',
                       fontWeight: isUnread ? 700 : 600,
-                      color: isUnread ? '#4c1d95' : 'var(--text-primary)',
+                      color: isUnread ? '#550000' : 'var(--text-primary)',
                       lineHeight: 1.3
                     }}>
                       {n.title}
@@ -147,7 +147,7 @@ export const NotificationPanel = ({
                         width: '8px',
                         height: '8px',
                         borderRadius: '50%',
-                        background: '#6e3aec',
+                        background: '#A94442',
                         flexShrink: 0,
                         marginTop: '4px'
                       }} />
@@ -155,7 +155,7 @@ export const NotificationPanel = ({
                   </div>
                   <div style={{
                     fontSize: '0.78rem',
-                    color: 'var(--text-secondary, #64748b)',
+                    color: 'var(--text-secondary, #754242)',
                     marginTop: '4px',
                     lineHeight: 1.4
                   }}>
@@ -163,7 +163,7 @@ export const NotificationPanel = ({
                   </div>
                   <div style={{
                     fontSize: '0.7rem',
-                    color: 'var(--text-muted, #94a3b8)',
+                    color: 'var(--text-muted, #956B6B)',
                     marginTop: '6px'
                   }}>
                     {formatDateTime(n.created_at)}
@@ -178,7 +178,7 @@ export const NotificationPanel = ({
         {notifications.length > 0 && (
           <div style={{
             padding: '10px 18px',
-            borderTop: '1px solid var(--border-subtle, #eae8f0)',
+            borderTop: '1px solid var(--border-subtle, #EBD8C8)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -191,7 +191,7 @@ export const NotificationPanel = ({
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6e3aec',
+                  color: '#A94442',
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer'
@@ -211,7 +211,7 @@ export const NotificationPanel = ({
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#6e3aec',
+                color: '#A94442',
                 fontSize: '0.78rem',
                 fontWeight: 700,
                 cursor: 'pointer'
@@ -238,9 +238,9 @@ export const NotificationPanel = ({
                   onClick={() => onMarkAsRead(n.id)}
                   style={{
                     padding: '14px 20px',
-                    borderBottom: '1px solid var(--border-subtle, #eae8f0)',
+                    borderBottom: '1px solid var(--border-subtle, #EBD8C8)',
                     cursor: 'pointer',
-                    background: !n.is_read ? 'var(--primary-purple-light, #f7f4fe)' : 'transparent'
+                    background: !n.is_read ? 'var(--primary-purple-light, #F8EDE0)' : 'transparent'
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -248,7 +248,7 @@ export const NotificationPanel = ({
                       {n.title}
                     </div>
                     {!n.is_read && (
-                      <span style={{ fontSize: '0.7rem', color: '#6e3aec', fontWeight: 700 }}>Unread</span>
+                      <span style={{ fontSize: '0.7rem', color: '#A94442', fontWeight: 700 }}>Unread</span>
                     )}
                   </div>
                   <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px' }}>

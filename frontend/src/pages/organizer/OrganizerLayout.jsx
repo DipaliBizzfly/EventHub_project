@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { NotificationPanel } from '../../components/NotificationPanel';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Icon } from '../../components/ui/Icon';
+import { ProfileAvatar } from '../../components/ui/ProfileAvatar';
 
 export const OrganizerLayout = () => {
   const { user, token, logout } = useAuth();
@@ -18,6 +19,7 @@ export const OrganizerLayout = () => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const logoutInProgress = useRef(false);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -25,11 +27,20 @@ export const OrganizerLayout = () => {
         setProfileDropdownOpen(false);
       }
     };
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setProfileDropdownOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
   const handleLogout = () => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
     setProfileDropdownOpen(false);
     setLogoutModalOpen(false);
     logout();
@@ -123,7 +134,7 @@ export const OrganizerLayout = () => {
 
         <div className="sidebar-footer">
           <div className="user-card" onClick={() => navigate('/organizer/settings')}>
-            <div className="user-avatar">{user?.full_name?.charAt(0) || 'O'}</div>
+            <ProfileAvatar user={user} className="user-avatar" size={36} fallback="EO" />
             <div className="user-info">
               <div className="user-name">{user?.full_name}</div>
               <div className="user-role">{user?.role}</div>
@@ -131,7 +142,7 @@ export const OrganizerLayout = () => {
             <button 
               className="icon-btn" 
               title="Logout"
-              onClick={(e) => { e.stopPropagation(); logout(); navigate('/login'); }}
+              onClick={(e) => { e.stopPropagation(); setLogoutModalOpen(true); }}
             >
               🚪
             </button>
@@ -146,40 +157,21 @@ export const OrganizerLayout = () => {
           <div className="topbar-title">EventHub Organizer</div>
 
           {/* Requirement 3: Global Search for Organizers */}
-          <div style={{ flex: 1, maxWidth: '420px', margin: '0 24px', position: 'relative' }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              background: '#f7f6fb',
-              border: '1px solid #e2e0ea',
-              borderRadius: '10px',
-              padding: '7px 14px'
-            }}>
-              <Icon name="search" size={16} color="#8d89a4" />
+          <div className="global-search-container">
+            <div className="global-search-bar">
+              <Icon name="search" size={16} color="#956B6B" />
               <input 
                 type="text" 
-                placeholder="Search events, participants... (Press Enter)" 
+                placeholder="Search events, participants... (Press Enter)"
+                aria-label="Search events and participants"
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 onKeyDown={handleGlobalSearch}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  outline: 'none',
-                  fontSize: '0.85rem',
-                  color: 'var(--text-primary)',
-                  width: '100%',
-                  fontFamily: 'inherit'
-                }}
               />
-              <span style={{ fontSize: '0.68rem', color: '#8d89a4', border: '1px solid #dcd9e7', borderRadius: '4px', padding: '1px 5px' }}>
-                Ctrl + K
-              </span>
             </div>
           </div>
 
-          <div style={{ flex: 1 }} />
+          <div className="topbar-spacer" />
 
           <div className="topbar-actions" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '14px' }}>
             {/* Notification Bell (Immediately to the left of User Profile) */}
@@ -194,14 +186,14 @@ export const OrganizerLayout = () => {
                   width: '38px',
                   height: '38px',
                   borderRadius: '10px',
-                  background: notifOpen ? 'var(--primary-purple-light, #f3effe)' : '#f7f6fb',
-                  border: '1px solid #e2e0ea',
+                  background: notifOpen ? 'var(--primary-purple-light, #F8EDE0)' : '#FFF5EB',
+                  border: '1px solid #EBD8C8',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
                   fontSize: '1rem',
-                  color: '#6e3aec',
+                  color: '#A94442',
                   transition: 'all 0.15s ease'
                 }}
               >
@@ -245,7 +237,17 @@ export const OrganizerLayout = () => {
             >
               <div 
                 className="header-user-profile"
+                role="button"
+                tabIndex={0}
+                aria-haspopup="menu"
+                aria-expanded={profileDropdownOpen}
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setProfileDropdownOpen((open) => !open);
+                  }
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -256,20 +258,7 @@ export const OrganizerLayout = () => {
                   userSelect: 'none'
                 }}
               >
-                <div style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '50%',
-                  background: '#5b21b6',
-                  color: '#ffffff',
-                  fontWeight: 800,
-                  fontSize: '0.88rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  {user?.full_name ? user.full_name.split(' ').map(n=>n[0]).join('').slice(0,2).toUpperCase() : 'EO'}
-                </div>
+                <ProfileAvatar user={user} size={38} fallback="EO" />
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2 }}>
                     {user?.full_name || 'Event Organizer'}
@@ -285,20 +274,25 @@ export const OrganizerLayout = () => {
 
               {/* Profile Dropdown Menu */}
               {profileDropdownOpen && (
-                <div style={{
+                <div role="menu" className="profile-dropdown-menu" onKeyDown={(event) => {
+                  if ((event.key === 'Enter' || event.key === ' ') && event.target !== event.currentTarget) {
+                    event.preventDefault();
+                    event.target.click();
+                  }
+                }} style={{
                   position: 'absolute',
                   top: 'calc(100% + 8px)',
                   right: 0,
                   width: '210px',
                   background: 'var(--bg-card, #ffffff)',
-                  border: '1px solid var(--border-subtle, #eae8f0)',
+                  border: '1px solid var(--border-subtle, #EBD8C8)',
                   borderRadius: '12px',
                   boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
                   zIndex: 50,
                   overflow: 'hidden',
                   padding: '6px'
                 }}>
-                  <div 
+                  <div role="menuitem" tabIndex={0}
                     onClick={() => { setProfileDropdownOpen(false); navigate('/organizer/settings'); }}
                     style={{
                       padding: '10px 14px',
@@ -312,14 +306,14 @@ export const OrganizerLayout = () => {
                       gap: '10px',
                       transition: 'background 0.15s'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #f3effe)'}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #F8EDE0)'}
                     onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                   >
                     <span>👤</span>
                     <span>My Profile</span>
                   </div>
 
-                  <div 
+                  <div role="menuitem" tabIndex={0}
                     onClick={() => { setProfileDropdownOpen(false); navigate('/organizer/settings?tab=password'); }}
                     style={{
                       padding: '10px 14px',
@@ -333,14 +327,14 @@ export const OrganizerLayout = () => {
                       gap: '10px',
                       transition: 'background 0.15s'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #f3effe)'}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #F8EDE0)'}
                     onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                   >
                     <span>🔒</span>
                     <span>Update Password</span>
                   </div>
 
-                  <div 
+                  <div role="menuitem" tabIndex={0}
                     onClick={() => { setProfileDropdownOpen(false); navigate('/organizer/settings'); }}
                     style={{
                       padding: '10px 14px',
@@ -354,16 +348,16 @@ export const OrganizerLayout = () => {
                       gap: '10px',
                       transition: 'background 0.15s'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #f3effe)'}
+                    onMouseEnter={(e) => e.currentTarget.style.background = 'var(--primary-purple-light, #F8EDE0)'}
                     onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                   >
                     <span>⚙️</span>
                     <span>Account Settings</span>
                   </div>
 
-                  <div style={{ height: '1px', background: 'var(--border-subtle, #eae8f0)', margin: '4px 6px' }} />
+                  <div style={{ height: '1px', background: 'var(--border-subtle, #EBD8C8)', margin: '4px 6px' }} />
 
-                  <div 
+                  <div role="menuitem" tabIndex={0}
                     onClick={() => { setProfileDropdownOpen(false); setLogoutModalOpen(true); }}
                     style={{
                       padding: '10px 14px',
@@ -398,12 +392,14 @@ export const OrganizerLayout = () => {
       <ConfirmDialog 
         isOpen={logoutModalOpen}
         title="Confirm Sign Out"
-        message="Are you sure you want to sign out of EventHub?"
+        message={<span>Are you sure you want to sign out of <strong className="signout-brand-name">EventHub</strong>?</span>}
         confirmText="Sign Out"
         cancelText="Cancel"
         isDestructive={true}
         onConfirm={handleLogout}
         onCancel={() => setLogoutModalOpen(false)}
+        dialogClassName="signout-confirm-dialog"
+        headerIcon={<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 8h-9a3 3 0 0 0-3 3v26a3 3 0 0 0 3 3h9M25 24h17m-7-7 7 7-7 7" /></svg>}
       />
     </div>
   );

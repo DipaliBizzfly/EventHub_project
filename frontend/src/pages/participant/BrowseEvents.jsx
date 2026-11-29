@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { RegistrationModal } from '../../components/RegistrationModal';
 import { Icon } from '../../components/ui/Icon';
+import { FilterToolbar } from '../../components/ui/FilterToolbar';
+import { DateTimePicker } from '../../components/ui/DateTimePicker';
+import { CustomSelect } from '../../components/ui/CustomSelect';
+import { getUpcomingDeadlineCategory } from '../../utils/eventCategorization';
 import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency, getRemainingRegistrationTime } from '../../utils/formatters';
 
 export const BrowseEvents = () => {
@@ -22,8 +26,27 @@ export const BrowseEvents = () => {
   const [location, setLocation] = useState('');
   const [venue, setVenue] = useState('');
   const [eventType, setEventType] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [sortBy, setSortBy] = useState('date-asc');
+  const [currentTime, setCurrentTime] = useState(() => new Date());
+
+  useEffect(() => {
+    const clock = window.setInterval(() => setCurrentTime(new Date()), 30000);
+    return () => window.clearInterval(clock);
+  }, []);
+
+  const categorizedEvents = useMemo(
+    () => events.filter((event) => getUpcomingDeadlineCategory(event, currentTime) === tab),
+    [events, currentTime, tab]
+  );
+  const filteredEvents = useMemo(() => categorizedEvents.filter(event => !statusFilter || event.status === statusFilter), [categorizedEvents, statusFilter]);
+  const sortedEvents = useMemo(() => [...filteredEvents].sort((left, right) => {
+    if (sortBy === 'title-asc') return (left.title || '').localeCompare(right.title || '');
+    const order = (left.event_date || '').localeCompare(right.event_date || '');
+    return sortBy === 'date-desc' ? -order : order;
+  }), [filteredEvents, sortBy]);
 
   // Selected event for registration or full details view
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -68,6 +91,7 @@ export const BrowseEvents = () => {
     setLocation('');
     setVenue('');
     setEventType('');
+    setStatusFilter('');
     setDateFrom('');
     setDateTo('');
     if (locationHook.search) {
@@ -102,13 +126,7 @@ export const BrowseEvents = () => {
     fetchEvents();
   };
 
-  const popularTypes = [
-    { label: 'All Events', type: '', icon: '📋' },
-    { label: 'Traditional', type: 'Traditional', icon: '🏮' },
-    { label: 'Functional', type: 'Workshop', icon: '👥' },
-    { label: 'Educational', type: 'Conference', icon: '🎓' },
-    { label: 'Festival', type: 'Festival', icon: '🎉' }
-  ];
+
 
   return (
     <div>
@@ -155,9 +173,9 @@ export const BrowseEvents = () => {
             fontWeight: 700,
             cursor: 'pointer',
             border: 'none',
-            background: tab === 'open' ? '#6e3aec' : '#ffffff',
-            color: tab === 'open' ? '#ffffff' : '#57536e',
-            boxShadow: tab === 'open' ? '0 4px 14px rgba(110, 58, 236, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)',
+            background: tab === 'open' ? '#A94442' : '#ffffff',
+            color: tab === 'open' ? '#ffffff' : '#754242',
+            boxShadow: tab === 'open' ? '0 4px 14px rgba(169, 68, 66, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)',
             transition: 'all 0.15s ease'
           }}
         >
@@ -177,10 +195,10 @@ export const BrowseEvents = () => {
             fontSize: '0.9rem',
             fontWeight: 700,
             cursor: 'pointer',
-            border: tab === 'upcoming' ? 'none' : '1px solid #e7e5ef',
-            background: tab === 'upcoming' ? '#6e3aec' : '#ffffff',
-            color: tab === 'upcoming' ? '#ffffff' : '#57536e',
-            boxShadow: tab === 'upcoming' ? '0 4px 14px rgba(110, 58, 236, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)',
+            border: tab === 'upcoming' ? 'none' : '1px solid #EBD8C8',
+            background: tab === 'upcoming' ? '#A94442' : '#ffffff',
+            color: tab === 'upcoming' ? '#ffffff' : '#754242',
+            boxShadow: tab === 'upcoming' ? '0 4px 14px rgba(169, 68, 66, 0.3)' : '0 1px 3px rgba(0,0,0,0.05)',
             transition: 'all 0.15s ease'
           }}
         >
@@ -189,280 +207,65 @@ export const BrowseEvents = () => {
         </button>
       </div>
 
-      {/* Modern Filter Card matched to Reference Image */}
-      <div className="card" style={{ padding: '20px 24px', marginBottom: '20px', borderRadius: '16px' }}>
-        {/* Top Header of Filter Card */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.25rem', color: '#6e3aec' }}>🌪️</span>
-            <span style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-primary)' }}>Filters</span>
-            <span style={{ color: '#d8d5e4' }}>|</span>
-            <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Find events that match your interest.
-            </span>
+      <FilterToolbar
+        search={search}
+        onSearch={setSearch}
+        searchPlaceholder="Search event title..."
+        activeCount={[search, statusFilter, location, venue, eventType, dateFrom, dateTo].filter(Boolean).length}
+        onClear={clearFilters}
+        sortValue={sortBy}
+        onSortChange={setSortBy}
+        sortOptions={[
+          { value: 'date-asc', label: 'Date: soonest' },
+          { value: 'date-desc', label: 'Date: latest' },
+          { value: 'title-asc', label: 'Title: A to Z' }
+        ]}
+      >
+        <div className="filter-popover-grid">
+          <label className="filter-field">
+            <span>Event status</span>
+            <CustomSelect className="form-control-select" ariaLabel="Event status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} options={[
+              { value: '', label: 'All available statuses' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'running', label: 'Running' }
+            ]} />
+          </label>
+          <label className="filter-field">
+            <span>City or location</span>
+            <input className="form-control" value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Any location" />
+          </label>
+          <label className="filter-field">
+            <span>Venue</span>
+            <input className="form-control" value={venue} onChange={(event) => setVenue(event.target.value)} placeholder="Any venue" />
+          </label>
+          <label className="filter-field">
+            <span>Event type</span>
+            <input className="form-control" value={eventType} onChange={(event) => setEventType(event.target.value)} placeholder="Any type" />
+          </label>
+          <div className="filter-field">
+            <span>Date from</span>
+            <DateTimePicker name="date_from" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} placeholder="Any date" max={dateTo || undefined} />
           </div>
-
-          <button 
-            type="button"
-            onClick={clearFilters}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#6e3aec',
-              fontSize: '0.86rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <span>🔄</span> Clear All
-          </button>
-        </div>
-
-        {/* Filter Inputs Row (1-to-1 visual match with reference) */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(200px, 1.8fr) minmax(130px, 1.2fr) minmax(130px, 1.2fr) minmax(130px, 1.2fr) minmax(120px, 1fr) minmax(120px, 1fr) auto',
-          gap: '12px',
-          alignItems: 'center'
-        }}>
-          {/* Search title */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '8px 14px'
-          }}>
-            <Icon name="search" size={16} color="#8d89a4" />
-            <input 
-              type="text" 
-              placeholder="Search event title..." 
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.85rem',
-                color: 'var(--text-primary)',
-                width: '100%'
-              }}
-            />
+          <div className="filter-field">
+            <span>Date to</span>
+            <DateTimePicker name="date_to" value={dateTo} onChange={(event) => setDateTo(event.target.value)} placeholder="Any date" min={dateFrom || undefined} />
           </div>
-
-          {/* City / Location */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '8px 12px'
-          }}>
-            <Icon name="map-pin" size={15} color="#8d89a4" />
-            <input 
-              type="text" 
-              placeholder="City / Location" 
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.85rem',
-                color: 'var(--text-primary)',
-                width: '100%'
-              }}
-            />
-          </div>
-
-          {/* Venue Name */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '8px 12px'
-          }}>
-            <span style={{ fontSize: '0.9rem' }}>🏛️</span>
-            <input 
-              type="text" 
-              placeholder="Venue Name" 
-              value={venue}
-              onChange={(e) => setVenue(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.85rem',
-                color: 'var(--text-primary)',
-                width: '100%'
-              }}
-            />
-          </div>
-
-          {/* Event Type */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '8px 12px'
-          }}>
-            <span style={{ fontSize: '0.9rem' }}>🏷️</span>
-            <input 
-              type="text" 
-              placeholder="Event Type" 
-              value={eventType}
-              onChange={(e) => setEventType(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.85rem',
-                color: 'var(--text-primary)',
-                width: '100%'
-              }}
-            />
-          </div>
-
-          {/* Date From */}
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '4px 10px'
-          }}>
-            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>From</span>
-            <input 
-              type="date" 
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.78rem',
-                color: 'var(--text-primary)'
-              }}
-            />
-          </div>
-
-          {/* Date To */}
-          <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-input)',
-            borderRadius: '10px',
-            padding: '4px 10px'
-          }}>
-            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', fontWeight: 600 }}>To</span>
-            <input 
-              type="date" 
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                outline: 'none',
-                fontFamily: 'inherit',
-                fontSize: '0.78rem',
-                color: 'var(--text-primary)'
-              }}
-            />
-          </div>
-
-          {/* Apply Filters Button */}
-          <button 
-            type="button"
-            onClick={handleApplyFilters}
-            className="btn-primary-purple"
-            style={{
-              padding: '10px 20px',
-              borderRadius: '10px',
-              fontSize: '0.86rem',
-              fontWeight: 700,
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <span>🌪️</span> Apply Filters
-          </button>
-        </div>
-      </div>
-
-      {/* Popular Event Types Bar matched to Reference Image */}
-      <div className="card" style={{ padding: '14px 24px', marginBottom: '24px', borderRadius: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1.2rem', color: '#6e3aec' }}>📚</span>
-            <span style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Popular Event Types</span>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: 1 }}>
-            {popularTypes.map((pt, idx) => {
-              const isActive = (pt.type === '' && eventType === '') || (pt.type && eventType.toLowerCase() === pt.type.toLowerCase());
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setEventType(pt.type)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '7px 16px',
-                    borderRadius: '10px',
-                    border: isActive ? '1px solid #6e3aec' : '1px solid #e7e5ef',
-                    background: isActive ? '#f3effe' : '#ffffff',
-                    color: isActive ? '#6e3aec' : '#57536e',
-                    fontFamily: 'inherit',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <span>{pt.icon}</span>
-                  <span>{pt.label}</span>
-                </button>
-              );
-            })}
+          <div className="filter-popover-footer">
+            <span>{[statusFilter, location, venue, eventType, dateFrom, dateTo].filter(Boolean).length} filters selected</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyFilters}>Apply filters</button>
           </div>
         </div>
-      </div>
-
+      </FilterToolbar>
       {/* Events Grid */}
       {loading ? (
         <div className="loading-center">
           <div className="spinner" />
           <span>Searching available events...</span>
         </div>
-      ) : events.length === 0 ? (
+      ) : sortedEvents.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">🔍</div>
           <h3>No events match your criteria</h3>
           <p>Try resetting filters or check back later for newly scheduled sessions.</p>
-          {(search || location || venue || eventType || dateFrom || dateTo) && (
+          {(search || statusFilter || location || venue || eventType || dateFrom || dateTo) && (
             <button className="btn btn-secondary btn-sm" onClick={clearFilters}>
               Reset Filters
             </button>
@@ -470,7 +273,7 @@ export const BrowseEvents = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
-          {events.map(ev => {
+          {sortedEvents.map(ev => {
             const isDeadlinePassed = new Date() > new Date(ev.registration_deadline);
             const isFull = ev.remaining_seats <= 0;
             const canRegister = !ev.is_already_registered && !isDeadlinePassed && !isFull && ev.status !== 'cancelled' && ev.status !== 'ended';
@@ -485,15 +288,17 @@ export const BrowseEvents = () => {
                   <div>
                     <h3 style={{ fontSize: '1.0625rem', marginBottom: '4px' }}>{ev.title}</h3>
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span className="badge badge-upcoming">{ev.event_type || 'Event'}</span>
+                      {String(ev.event_type || '').trim().toLowerCase() !== 'networking' && (
+                        <span className="badge badge-upcoming">{ev.event_type || 'Event'}</span>
+                      )}
                       {/* Requirement: Show Remaining Registration Time on Participant Dashboard / Event Cards */}
                       {canRegister && getRemainingRegistrationTime(ev.registration_deadline) && (
                         <span style={{
                           fontSize: '0.74rem',
                           fontWeight: 700,
-                          color: '#6e3aec',
-                          background: '#f3effe',
-                          border: '1px solid #e3d7fa',
+                          color: '#A94442',
+                          background: '#F8EDE0',
+                          border: '1px solid #EBD8C8',
                           padding: '2px 8px',
                           borderRadius: '8px'
                         }}>

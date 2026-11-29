@@ -1,61 +1,35 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { EventFormModal } from '../../components/EventFormModal';
+import { Icon } from '../../components/ui/Icon';
+import { ProfileAvatar } from '../../components/ui/ProfileAvatar';
 import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency } from '../../utils/formatters';
 
 export const EventDetails = () => {
   const { id } = useParams();
   const { token } = useAuth();
   const navigate = useNavigate();
-
+  const location = useLocation();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  // Attendance & Participants summary for Ended/Past events (Requirement 7)
   const [attendanceData, setAttendanceData] = useState(null);
   const [loadingAttendance, setLoadingAttendance] = useState(false);
-
-  // Modals
   const [editOpen, setEditOpen] = useState(false);
-  const [confirmEditOpen, setConfirmEditOpen] = useState(false);
-  const [pendingEditData, setPendingEditData] = useState(null);
   const [cancelEventOpen, setCancelEventOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-
-  const fetchDetails = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/organizer/events/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setEvent(data.event);
-        // Also fetch attendance summary
-        fetchAttendance();
-      } else {
-        setError('Failed to load event details.');
-      }
-    } catch (err) {
-      setError('Network error loading event.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [actionFeedback, setActionFeedback] = useState(() => ({
+    type: location.state?.flashType || '',
+    message: location.state?.flashMessage || ''
+  }));
 
   const fetchAttendance = async () => {
     setLoadingAttendance(true);
     try {
-      const res = await fetch(`/api/organizer/events/${id}/participants`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setAttendanceData(data);
-      }
+      const res = await fetch(`/api/organizer/events/${id}/participants`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setAttendanceData(await res.json());
     } catch (err) {
       console.error('Error fetching attendance', err);
     } finally {
@@ -63,339 +37,164 @@ export const EventDetails = () => {
     }
   };
 
-  useEffect(() => {
-    fetchDetails();
-  }, [id, token]);
-
-  // Edit Workflow with Confirmation Popup (Section 4 step 6)
-  const handleEditSubmit = (formData) => {
-    setPendingEditData(formData);
-    setConfirmEditOpen(true);
+  const fetchDetails = async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/organizer/events/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const data = await res.json();
+        setEvent(data.event);
+        fetchAttendance();
+      } else setError('Failed to load event details.');
+    } catch (err) {
+      setError('Network error loading event.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const executeEdit = async () => {
+  useEffect(() => { fetchDetails(); }, [id, token]);
+
+  const handleEditSubmit = async (formData) => {
     setActionLoading(true);
+    setActionFeedback({ type: '', message: '' });
     try {
       const res = await fetch(`/api/organizer/events/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(pendingEditData)
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(formData)
       });
       if (!res.ok) {
         const errData = await res.json();
         throw new Error(errData.error || 'Failed to update event.');
       }
-      setConfirmEditOpen(false);
-      setPendingEditData(null);
+      setEditOpen(false);
       await fetchDetails();
+      setActionFeedback({ type: 'success', message: 'Event changes saved successfully.' });
     } catch (err) {
-      alert(err.message);
+      setActionFeedback({ type: 'error', message: err.message });
     } finally {
       setActionLoading(false);
     }
   };
 
-  // Cancel Workflow with Confirmation Popup (Section 5 step 3)
   const executeCancel = async () => {
     setActionLoading(true);
+    setActionFeedback({ type: '', message: '' });
     try {
-      const res = await fetch(`/api/organizer/events/${id}/cancel`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await fetch(`/api/organizer/events/${id}/cancel`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) {
         const errData = await res.json();
         throw new Error(errData.error || 'Failed to cancel event.');
       }
       setCancelEventOpen(false);
       await fetchDetails();
+      setActionFeedback({ type: 'success', message: `“${event.title}” has been cancelled.` });
     } catch (err) {
-      alert(err.message);
+      setActionFeedback({ type: 'error', message: err.message });
     } finally {
       setActionLoading(false);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="loading-center">
-        <div className="spinner" />
-        <span>Loading event details...</span>
-      </div>
-    );
-  }
+  if (loading) return <div className="loading-center"><div className="spinner" /><span>Loading event details...</span></div>;
+  if (error || !event) return (
+    <div className="empty-state">
+      <div className="empty-state-icon">⚠️</div>
+      <h3>{error || 'Event not found'}</h3>
+      <button className="btn btn-secondary btn-sm mt-4" onClick={() => navigate('/organizer/events')}>← Back to Events List</button>
+    </div>
+  );
 
-  if (error || !event) {
-    return (
-      <div className="empty-state">
-        <div className="empty-state-icon">⚠️</div>
-        <h3>{error || 'Event not found'}</h3>
-        <button className="btn btn-secondary btn-sm mt-4" onClick={() => navigate('/organizer/events')}>
-          ← Back to Events List
-        </button>
-      </div>
-    );
-  }
-
-  const isEligibleForManagement = event.status === 'upcoming'; // Section 3 & 4
+  const isEligibleForManagement = event.status === 'upcoming';
+  const summary = attendanceData?.summary || { total_registered: 0, attended: 0, not_attended: 0 };
+  const participants = attendanceData?.participants || [];
 
   return (
-    <div>
-      {/* Top Action Bar with Preserved History Back Navigation */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px' }}>
-        <button 
-          className="btn btn-secondary btn-sm"
-          onClick={() => navigate(-1)}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
-        >
-          ← Back
-        </button>
-
-        <div style={{ display: 'flex', gap: '8px' }}>
-          {/* Clearly highlighted "See Participants for This Event" action near top (Section 3 & Section 6) */}
-          <button 
-            className="btn btn-primary btn-sm"
-            style={{ fontWeight: 600, boxShadow: 'var(--shadow-md)' }}
-            onClick={() => navigate(`/organizer/events/${id}/participants`)}
-          >
-            👥 See Participants for This Event
-          </button>
-
-          {/* Show Edit and Cancel actions only for open/upcoming events (Section 3 & 4 & 5) */}
-          {isEligibleForManagement && (
-            <>
-              <button className="btn btn-secondary btn-sm" onClick={() => setEditOpen(true)}>
-                ✏️ Edit Event
-              </button>
-              <button className="btn btn-danger btn-sm" onClick={() => setCancelEventOpen(true)}>
-                🚫 Cancel Event
-              </button>
-            </>
-          )}
+    <div className="event-details-page">
+      {actionFeedback.message && <div className={`alert alert-${actionFeedback.type}`} role="status">{actionFeedback.message}</div>}
+      <div className="event-details-actions">
+        <button className="btn btn-secondary btn-sm" onClick={() => navigate(-1)}><Icon name="chevron-left" size={16} /> Back</button>
+        <div className="event-details-action-group">
+          <button className="btn btn-primary btn-sm" onClick={() => navigate(`/organizer/events/${id}/participants`)}><Icon name="users" size={16} /> See Participants for This Event</button>
+          {isEligibleForManagement && <>
+            <button className="btn btn-secondary btn-sm" onClick={() => setEditOpen(true)}><Icon name="edit" size={15} /> Edit Event</button>
+            <button className="btn btn-danger btn-sm" onClick={() => setCancelEventOpen(true)}>Cancel Event</button>
+          </>}
         </div>
       </div>
 
-      {/* Main Details Card */}
-      <div className="card" style={{ marginBottom: '24px' }}>
-        <div className="card-header">
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>{event.title}</h2>
-              <span className={`badge badge-${event.status}`}>{event.status}</span>
-            </div>
-            <p className="text-muted" style={{ marginTop: '4px', fontSize: '0.8125rem' }}>
-              Created on {new Date(event.created_at).toLocaleDateString()}
-            </p>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--accent)' }}>
-              {event.active_registrations} / {event.capacity}
-            </div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Registered Seats</div>
+      <section className="event-details-hero">
+        <div className="event-hero-main">
+          <div className="event-hero-icon"><Icon name="calendar" size={32} /></div>
+          <div className="event-hero-copy">
+            <div className="event-hero-badges"><span className="event-type-badge">{event.event_type || 'General'}</span><span className={`badge badge-${event.status}`}>{event.status}</span></div>
+            <h1>{event.title}</h1>
+            <p>Created on {new Date(event.created_at).toLocaleDateString()}</p>
           </div>
         </div>
+        <div className="event-hero-seats"><strong>{event.active_registrations || 0}<span> / {event.capacity}</span></strong><small>Registered Seats</small></div>
+        <div className="event-hero-ornament" aria-hidden="true"><span /><span /><span /></div>
+      </section>
 
-        <div className="card-body">
-          {event.description && (
-            <div style={{ marginBottom: '20px' }}>
-              <h4 style={{ color: 'var(--text-secondary)', marginBottom: '6px' }}>Event Description</h4>
-              <p style={{ lineHeight: 1.6, color: 'var(--text-primary)' }}>{event.description}</p>
-            </div>
-          )}
+      <section className="event-description-panel">
+        <div className="event-section-icon"><Icon name="edit" size={18} /></div>
+        <div><h2>Event Description</h2><p>{event.description || 'No event description has been added.'}</p></div>
+      </section>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
-            <div className="card" style={{ padding: '16px', background: 'var(--bg-tertiary)' }}>
-              <h4 style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '8px' }}>SCHEDULE</h4>
-              <p><strong>Date:</strong> {formatDate(event.event_date)}</p>
-              <p><strong>Time:</strong> {formatTime(event.start_time)} - {formatTime(event.end_time)} ({calculateDuration(event.start_time, event.end_time)})</p>
-              <p><strong>Registration Closes:</strong> {formatDateTime(event.registration_deadline)}</p>
-            </div>
+      <section className="event-information-grid" aria-label="Event information">
+        <article className="event-information-card schedule-card">
+          <div className="event-card-heading"><span className="event-card-icon"><Icon name="calendar" size={19} /></span><h2>Schedule</h2></div>
+          <dl><div><dt>Event date</dt><dd>{formatDate(event.event_date)}</dd></div><div><dt>Start time</dt><dd>{formatTime(event.start_time)}</dd></div><div><dt>End time</dt><dd>{formatTime(event.end_time)}</dd></div><div><dt>Duration</dt><dd>{calculateDuration(event.start_time, event.end_time)}</dd></div><div><dt>Registration closes</dt><dd>{formatDateTime(event.registration_deadline)}</dd></div></dl>
+        </article>
+        <article className="event-information-card venue-card">
+          <div className="event-card-heading"><span className="event-card-icon"><Icon name="map-pin" size={19} /></span><h2>Location &amp; Venue</h2></div>
+          <dl><div><dt>Venue</dt><dd>{event.venue_name || 'Not specified'}</dd></div><div><dt>City</dt><dd>{event.city || 'Not specified'}</dd></div><div><dt>Full address</dt><dd>{event.full_address || event.location || 'Not specified'}</dd></div></dl>
+        </article>
+        <article className="event-information-card rules-card">
+          <div className="event-card-heading"><span className="event-card-icon"><Icon name="settings" size={19} /></span><h2>Settings &amp; Rules</h2></div>
+          <dl><div><dt>Event type</dt><dd>{event.event_type || 'General'}</dd></div><div><dt>24-hour reminder</dt><dd>{event.reminder_enabled ? 'Enabled' : 'Disabled'}</dd></div><div><dt>Cancellation cutoff</dt><dd>{event.cancellation_cutoff_enabled ? 'Enforced' : 'No cutoff'}</dd></div><div><dt>Money collection</dt><dd>{event.money_collection_enabled ? `${formatCurrency(event.amount_per_person, event.currency)} per person` : 'Free entry'}</dd></div></dl>
+        </article>
+      </section>
 
-            <div className="card" style={{ padding: '16px', background: 'var(--bg-tertiary)' }}>
-              <h4 style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '8px' }}>LOCATION & VENUE</h4>
-              <p><strong>Venue:</strong> {event.venue_name || 'N/A'}</p>
-              <p><strong>City:</strong> {event.city || 'N/A'}</p>
-              <p><strong>Full Address:</strong> {event.full_address || 'N/A'}</p>
-            </div>
-
-            <div className="card" style={{ padding: '16px', background: 'var(--bg-tertiary)' }}>
-              <h4 style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '8px' }}>SETTINGS & RULES</h4>
-              <p><strong>Event Type:</strong> {event.event_type || 'General'}</p>
-              <p><strong>24h Reminder:</strong> {event.reminder_enabled ? '✓ Enabled' : 'Disabled'}</p>
-              <p><strong>24h Cancellation Cutoff:</strong> {event.cancellation_cutoff_enabled ? '✓ Enforced' : 'No Cutoff'}</p>
-              <p>
-                <strong>Money Collection:</strong> {event.money_collection_enabled ? `${formatCurrency(event.amount_per_person, event.currency)}/person (At venue)` : 'Free Entry'}
-              </p>
-            </div>
-          </div>
+      <section className="event-participants-panel">
+        <header className="event-participants-header">
+          <div><h2>Participants &amp; Attendance Details</h2><p>Participant registration records and real-time attendance tracking for this event.</p></div>
+          {event.status !== 'cancelled' && <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/organizer/events/${id}/participants`)}>Open Attendance Manager <Icon name="arrow-right" size={15} /></button>}
+        </header>
+        <div className="event-attendance-kpis">
+          <article className="event-attendance-kpi total-kpi"><span><Icon name="users" size={20} /></span><div><small>Total Registered</small><strong>{summary.total_registered}</strong><p>Active registered attendees</p></div></article>
+          <article className="event-attendance-kpi attended-kpi"><span><Icon name="check-circle" size={20} /></span><div><small>Attended</small><strong>{summary.attended}</strong><p>Verified presence recorded</p></div></article>
+          <article className="event-attendance-kpi absent-kpi"><span><Icon name="clock" size={20} /></span><div><small>Did Not Attend</small><strong>{summary.not_attended}</strong><p>Absent / pending record</p></div></article>
         </div>
-      </div>
-
-      {/* Requirement 7: Dedicated Participants & Attendance section inside Event Details */}
-      <div className="card" style={{ marginBottom: '24px' }}>
-        <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <div className="card-title">
-              {event.status === 'cancelled' ? 'Participant Registrations' : 'Participants & Attendance Details'}
-            </div>
-            <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
-              {event.status === 'cancelled' 
-                ? 'Registered attendees before the event was cancelled.' 
-                : 'Participant registration records and real-time attendance tracking for this event.'}
-            </span>
-          </div>
-          {/* Hide Attendance Manager button for Cancelled events */}
-          {event.status !== 'cancelled' && (
-            <button 
-              className="btn btn-secondary btn-sm"
-              onClick={() => navigate(`/organizer/events/${id}/participants`)}
-            >
-              Open Attendance Manager →
-            </button>
-          )}
+        <div className="event-registered-list">
+          <div className="event-list-title"><h3>Registered Participants</h3><span>{participants.length} records</span></div>
+          {loadingAttendance ? <div className="loading-center event-participant-loading"><div className="spinner spinner-sm" /><span>Loading participants...</span></div> : participants.length ? (
+            <div className="event-participant-grid">{participants.map((participant) => (
+              <article className="event-participant-card" key={participant.registration_id}>
+                <div className="event-participant-top"><ProfileAvatar user={{ id: participant.participant_id, full_name: participant.snapshot_name || 'Participant' }} size={44} /><div className="event-participant-identity"><strong>{participant.snapshot_name || 'Participant'}</strong><span>{participant.snapshot_email}</span></div></div>
+                <div className="event-participant-meta"><span>Registered {new Date(participant.registered_at).toLocaleDateString()}</span><span className={`event-registration-status ${participant.registration_status === 'active' ? 'is-active' : 'is-cancelled'}`}>{participant.registration_status}</span></div>
+                {event.status !== 'cancelled' && <div className="event-participant-attendance"><span>Attendance</span><strong className={`attendance-${participant.attendance_status}`}>{participant.attendance_status === 'attended' ? 'Attended' : event.status === 'ended' ? 'Not attended' : 'Pending'}</strong></div>}
+              </article>
+            ))}</div>
+          ) : <div className="event-participant-empty"><span><Icon name="users" size={24} /></span><h3>No participants registered</h3><p>Participant registration records will appear here when someone registers for this event.</p></div>}
         </div>
+      </section>
 
-        <div className="card-body">
-          {attendanceData?.summary && (
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: '16px',
-              marginBottom: '24px'
-            }}>
-              {/* Always Keep Total Registered visible */}
-              <div style={{ padding: '16px', borderRadius: '12px', background: '#f5f2fd', border: '1px solid #eedeff' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#7c41f5', textTransform: 'uppercase' }}>
-                  Total Registered
-                </div>
-                <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '4px' }}>
-                  {attendanceData.summary.total_registered}
-                </div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Active registered attendees
-                </div>
-              </div>
-
-              {/* Hide Attended and Did Not Attend KPIs for Cancelled events */}
-              {event.status !== 'cancelled' && (
-                <>
-                  <div style={{ padding: '16px', borderRadius: '12px', background: '#ecfdf5', border: '1px solid #bbf7d0' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
-                      Attended
-                    </div>
-                    <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#059669', marginTop: '4px' }}>
-                      {attendanceData.summary.attended}
-                    </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      Verified presence recorded
-                    </div>
-                  </div>
-
-                  <div style={{ padding: '16px', borderRadius: '12px', background: '#fef2f2', border: '1px solid #fecaca' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
-                      Did Not Attend
-                    </div>
-                    <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#dc2626', marginTop: '4px' }}>
-                      {attendanceData.summary.not_attended}
-                    </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                      Absent / Pending record
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Participant List Preview */}
-          <div style={{ marginTop: '16px' }}>
-            <h4 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: '12px' }}>Registered Participants List</h4>
-            {loadingAttendance ? (
-              <div className="loading-center" style={{ padding: '24px 0' }}>
-                <div className="spinner spinner-sm" />
-                <span>Loading participants...</span>
-              </div>
-            ) : attendanceData?.participants?.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                No participants registered for this event yet.
-              </div>
-            ) : (
-              <div className="table-responsive">
-                <table className="table-custom">
-                  <thead>
-                    <tr>
-                      <th>Participant Name</th>
-                      <th>Email</th>
-                      <th>Mobile</th>
-                      <th>Registered At</th>
-                      {event.status !== 'cancelled' && <th>Attendance Status</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {attendanceData?.participants?.map(p => (
-                      <tr key={p.registration_id}>
-                        <td style={{ fontWeight: 600 }}>{p.snapshot_name}</td>
-                        <td>{p.snapshot_email}</td>
-                        <td>{p.snapshot_mobile || 'N/A'}</td>
-                        <td>{new Date(p.registered_at).toLocaleString()}</td>
-                        {event.status !== 'cancelled' && (
-                          <td>
-                            {p.attendance_status === 'attended' ? (
-                              <span className="badge badge-running">✓ Attended</span>
-                            ) : event.status === 'ended' ? (
-                              <span className="badge badge-ended">Not Attended</span>
-                            ) : (
-                              <span className="badge badge-upcoming" style={{ background: '#f5f4fb', color: '#6e3aec' }}>
-                                Pending
-                              </span>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Edit Form Modal */}
-      <EventFormModal 
-        isOpen={editOpen}
-        onClose={() => setEditOpen(false)}
-        onSubmit={handleEditSubmit}
-        initialData={event}
-        title="Edit Event Details"
-      />
-
-      {/* Confirmation Popup for Edit (Section 4 step 6) */}
-      <ConfirmDialog 
-        isOpen={confirmEditOpen}
-        title="Confirm Event Changes"
-        message="Are you sure you want to apply these changes? All registered participants will receive an in-app notification regarding the updated event schedule."
-        confirmText="Yes, Save Changes"
-        cancelText="Go Back"
-        onConfirm={executeEdit}
-        onCancel={() => setConfirmEditOpen(false)}
-        loading={actionLoading}
-      />
-
-      {/* Confirmation Popup for Cancellation (Section 5 step 3) */}
-      <ConfirmDialog 
+      <EventFormModal isOpen={editOpen} onClose={() => setEditOpen(false)} onSubmit={handleEditSubmit} initialData={event} title="Edit Event Details" />
+      <ConfirmDialog
         isOpen={cancelEventOpen}
+        overlayClassName="event-cancel-confirm-overlay"
+        dialogClassName="event-cancel-confirm-dialog"
         title="Confirm Event Cancellation"
-        message="Are you sure you want to cancel this event? This action will block all further registrations and notify every active participant with the cancellation reason."
+        message={`Are you sure you want to cancel “${event.title}”? This action will block further registrations and notify active participants.`}
         confirmText="Yes, Cancel Event"
         cancelText="Keep Event"
-        isDestructive={true}
+        isDestructive
         onConfirm={executeCancel}
         onCancel={() => setCancelEventOpen(false)}
         loading={actionLoading}
+        headerIcon={<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="8" width="36" height="34" rx="5" /><path d="M6 18h36M15 4v8M33 4v8M18 28l12 10M30 28 18 38" /></svg>}
       />
     </div>
   );

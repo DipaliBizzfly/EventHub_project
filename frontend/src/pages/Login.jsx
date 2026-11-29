@@ -1,14 +1,49 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Icon } from '../components/ui/Icon';
+import CalendarIllustration from '../eventhub-maroon-calendar.png';
+
+const postAuthJson = async (endpoint, payload) => {
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    throw new Error('Unable to reach the EventHub API. Check that the backend is running on port 3001.');
+  }
+
+  const responseText = await response.text();
+  if (!responseText.trim()) {
+    throw new Error(`The EventHub API returned an empty response (HTTP ${response.status}). Check the backend service.`);
+  }
+
+  let data;
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    throw new Error(`The EventHub API returned a non-JSON response (HTTP ${response.status}). Check the backend service.`);
+  }
+
+  if (!response.ok) {
+    throw new Error(data.error || `The EventHub API request failed (HTTP ${response.status}).`);
+  }
+
+  return data;
+};
 
 export const Login = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const initialMode = searchParams.get('mode') === 'register' ? 'register' : 'signin';
 
   // Mode: 'signin' | 'register' | 'forgot_email' | 'forgot_otp' | 'forgot_reset'
-  const [mode, setMode] = useState('signin');
+  const [mode, setMode] = useState(initialMode);
 
   // Sign In / Register Fields
   const [email, setEmail] = useState('');
@@ -28,10 +63,19 @@ export const Login = () => {
   const [resendCooldown, setResendCooldown] = useState(0);
 
   // General States
-  const [demoAccountsOpen, setDemoAccountsOpen] = useState(false);
+  const [lightMode, setLightMode] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const getPostAuthPath = (role) => {
+    const from = location.state?.from;
+    const allowedPrefix = role === 'organizer' ? '/organizer/' : role === 'receptionist' ? '/receptionist/' : '/participant/';
+    if (from?.pathname?.startsWith(allowedPrefix)) {
+      return `${from.pathname}${from.search || ''}${from.hash || ''}`;
+    }
+    return role === 'organizer' ? '/organizer/overview' : role === 'receptionist' ? '/receptionist/events' : '/participant/overview';
+  };
 
   // Handle Sign In Submit
   const handleSignIn = async (e) => {
@@ -41,23 +85,10 @@ export const Login = () => {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid credentials. Please try again.');
-      }
+      const data = await postAuthJson('/api/auth/login', { email: email.trim(), password });
 
       login(data.token, data.user);
-      if (data.user.role === 'organizer') {
-        navigate('/organizer/overview');
-      } else {
-        navigate('/participant/overview');
-      }
+      navigate(getPostAuthPath(data.user.role), { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -76,6 +107,11 @@ export const Login = () => {
       return;
     }
 
+    if (!fullName.trim()) {
+      setError('Full name is required.');
+      return;
+    }
+
     if (password.length < 6) {
       setError('Password must be at least 6 characters long.');
       return;
@@ -83,25 +119,16 @@ export const Login = () => {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postAuthJson('/api/auth/register', {
           email: email.trim(),
           password,
           confirm_password: confirmPassword,
           full_name: fullName.trim() || undefined
-        })
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Registration failed.');
-      }
 
       // Auto sign in user or switch to login with success message
       login(data.token, data.user);
-      navigate('/participant/overview');
+      navigate(getPostAuthPath('participant'), { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -122,16 +149,7 @@ export const Login = () => {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/forgot-password/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail.trim() })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to send verification code.');
-      }
+      const data = await postAuthJson('/api/auth/forgot-password/send-otp', { email: forgotEmail.trim() });
 
       setSuccess('A verification code has been sent to your registered email address.');
       setMode('forgot_otp');
@@ -167,16 +185,7 @@ export const Login = () => {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/forgot-password/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: forgotEmail.trim(), otp: otp.trim() })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid or expired OTP.');
-      }
+      const data = await postAuthJson('/api/auth/forgot-password/verify-otp', { email: forgotEmail.trim(), otp: otp.trim() });
 
       setSuccess('Code verified! Please create your new password.');
       setMode('forgot_reset');
@@ -210,20 +219,11 @@ export const Login = () => {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/forgot-password/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await postAuthJson('/api/auth/forgot-password/reset-password', {
           email: forgotEmail.trim(),
           new_password: newPassword,
           confirm_password: confirmNewPassword
-        })
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to reset password.');
-      }
 
       setSuccess('Your password has been reset successfully. You can now log in using your new password.');
       setMode('signin');
@@ -240,42 +240,29 @@ export const Login = () => {
     }
   };
 
-  // Demo accounts helper
-  const fillOrganizerCredentials = () => {
-    setMode('signin');
-    setEmail('organizer@eventplatform.com');
-    setPassword('Organizer@123');
-    setError('');
-    setSuccess('');
-  };
-
-  const fillParticipantCredentials = (partEmail) => {
-    setMode('signin');
-    setEmail(partEmail);
-    setPassword('Participant@123');
-    setError('');
-    setSuccess('');
-  };
-
   return (
-    <div className="login-page-wrapper">
-      <div className="login-glass-box" style={{ maxWidth: '440px' }}>
-        {/* Brand Header */}
-        <div className="login-brand-hero">
-          <div className="login-brand-hero-icon">
-            <Icon name="calendar" size={28} color="#6b35e8" />
-          </div>
-          <h2 className="login-brand-title">EventHub</h2>
-          <p className="login-brand-sub">
-            {mode === 'signin' && 'Sign in to access your event portal'}
-            {mode === 'register' && 'Create your account and set your password'}
-            {mode.startsWith('forgot') && 'Reset your account password'}
+    <div className={`login-shell${lightMode ? ' login-light' : ''}${mode === 'register' ? ' login-register' : ''}`}>
+      <section className="login-form-panel">
+        <header className="auth-brand-row">
+          <div className="auth-brand"><span className="auth-brand-icon"><Icon name="calendar" size={34} /></span><span>EventHub</span></div>
+          <button className="auth-theme-toggle" type="button" aria-label="Toggle login theme" onClick={() => setLightMode((value) => !value)}><Icon name={lightMode ? 'sun' : 'moon'} size={22} /></button>
+        </header>
+        <main className="login-form-content">
+          <div className="auth-eyebrow">EVENT MANAGEMENT PLATFORM</div>
+          <h1 className="auth-form-title">
+            {mode === 'signin' && <>Sign in to <span className="auth-heading-accent">EventHub</span></>}
+            {mode === 'register' && 'Create Your EventHub Account'}
+            {mode.startsWith('forgot') && 'Reset your password'}
+          </h1>
+          <p className="auth-form-description">
+            {mode === 'signin' && 'Use your account to continue and manage your events.'}
+            {mode === 'register' && 'Join EventHub and start organizing or exploring events.'}
+            {mode.startsWith('forgot') && 'Follow the steps to reset your account password.'}
           </p>
-        </div>
 
         {/* Error Alert */}
         {error && (
-          <div style={{
+          <div className="auth-feedback auth-error" style={{
             background: '#fef2f2',
             border: '1px solid #fecaca',
             color: '#dc2626',
@@ -294,7 +281,7 @@ export const Login = () => {
 
         {/* Success Alert */}
         {success && (
-          <div style={{
+          <div className="auth-feedback auth-success" style={{
             background: '#ecfdf5',
             border: '1px solid #bbf7d0',
             color: '#059669',
@@ -313,25 +300,27 @@ export const Login = () => {
 
         {/* MODE 1: SIGN IN FORM */}
         {mode === 'signin' && (
-          <form onSubmit={handleSignIn}>
+          <form className="auth-form" onSubmit={handleSignIn}>
             <div className="form-group">
-              <label className="form-label">
-                Email Address <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <input 
-                type="email" 
-                className="form-input" 
+              <label className="form-label auth-label" htmlFor="signin-email">Email address</label>
+              <div className="auth-input-wrap">
+              <Icon name="mail" size={23} className="auth-input-icon" />
+              <input
+                id="signin-email"
+                type="email"
+                className="form-input auth-input"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. organizer@eventplatform.com"
-                required 
+                placeholder="Enter your email address"
+                required
               />
+              </div>
             </div>
 
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label className="form-label" style={{ margin: 0 }}>
-                  Password <span style={{ color: '#ef4444' }}>*</span>
+                <label className="form-label auth-label" htmlFor="signin-password" style={{ margin: 0 }}>
+                  Password
                 </label>
                 <button
                   type="button"
@@ -339,61 +328,50 @@ export const Login = () => {
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: '#6e3aec',
-                    fontSize: '0.78rem',
+                    color: 'var(--auth-accent)',
+                    fontSize: '0.9rem',
                     fontWeight: 600,
                     cursor: 'pointer',
                     padding: 0
                   }}
                 >
-                  Forgot Password?
+                  Forgot password?
                 </button>
               </div>
-              
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type={showPassword ? 'text' : 'password'} 
-                  className="form-input" 
+
+              <div className="auth-input-wrap">
+                <Icon name="lock" size={23} className="auth-input-icon" />
+                <input
+                  id="signin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="form-input auth-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  style={{ paddingRight: '44px' }}
-                  required 
+                  required
                 />
                 <button
+                  className="auth-password-toggle"
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   title={showPassword ? 'Hide password' : 'Show password'}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#79768e',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '6px',
-                    borderRadius: '6px'
-                  }}
                 >
-                  {showPassword ? '👁️' : '🔒'}
+                  <Icon name={showPassword ? 'eye-off' : 'eye'} size={22} />
                 </button>
               </div>
             </div>
 
-            <button 
-              type="submit" 
-              className="btn-primary-purple" 
-              style={{ width: '100%', justifyContent: 'center', marginTop: '16px', padding: '12px 20px', fontSize: '0.92rem' }}
+            <button
+              type="submit"
+              className="auth-submit"
               disabled={loading}
             >
-              {loading ? 'Signing in...' : 'Sign In'}
+              <span>{loading ? 'Signing in...' : 'Sign in'}</span>
+              {loading ? <span className="auth-spinner" /> : <Icon name="arrow-right" size={24} />}
             </button>
 
             {/* Create Account Link */}
-            <div style={{ textAlign: 'center', marginTop: '16px', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+            <div className="auth-account-link">
               Don't have an account?{' '}
               <button
                 type="button"
@@ -401,7 +379,7 @@ export const Login = () => {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: '#6e3aec',
+                  color: 'var(--auth-accent)',
                   fontWeight: 700,
                   cursor: 'pointer',
                   padding: 0
@@ -415,141 +393,99 @@ export const Login = () => {
 
         {/* MODE 2: USER REGISTRATION / ACCOUNT SETUP */}
         {mode === 'register' && (
-          <form onSubmit={handleRegister}>
+          <form className="auth-form auth-registration-form" onSubmit={handleRegister}>
             <div className="form-group">
-              <label className="form-label">
-                Full Name (Optional)
-              </label>
-              <input 
-                type="text" 
-                className="form-input" 
+              <label className="form-label auth-label" htmlFor="register-full-name">Full Name <span className="auth-required">*</span></label>
+              <div className="auth-input-wrap">
+              <Icon name="user" size={23} className="auth-input-icon" />
+              <input
+                id="register-full-name"
+                type="text"
+                className="form-input auth-input"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. John Doe"
+                required
               />
+              </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label">
-                Email Address <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <input 
-                type="email" 
-                className="form-input" 
+              <label className="form-label auth-label" htmlFor="register-email">Email Address <span className="auth-required">*</span></label>
+              <div className="auth-input-wrap">
+              <Icon name="mail" size={23} className="auth-input-icon" />
+              <input
+                id="register-email"
+                type="email"
+                className="form-input auth-input"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="your.email@example.com"
-                required 
+                required
               />
+              </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label">
-                Set Your Password <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type={showPassword ? 'text' : 'password'} 
-                  className="form-input" 
+              <label className="form-label auth-label" htmlFor="register-password">Set Your Password <span className="auth-required">*</span></label>
+              <div className="auth-input-wrap">
+                <Icon name="lock" size={23} className="auth-input-icon" />
+                <input
+                  id="register-password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="form-input auth-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Create your password (min 6 characters)"
-                  style={{ paddingRight: '44px' }}
-                  required 
+                  required
                 />
                 <button
+                  className="auth-password-toggle"
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#79768e',
-                    padding: '6px'
-                  }}
                 >
-                  {showPassword ? '👁️' : '🔒'}
+                  <Icon name={showPassword ? 'eye-off' : 'eye'} size={22} />
                 </button>
               </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label">
-                Confirm Your Password <span style={{ color: '#ef4444' }}>*</span>
-              </label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type={showConfirmPassword ? 'text' : 'password'} 
-                  className="form-input" 
+              <label className="form-label auth-label" htmlFor="register-confirm-password">Confirm Your Password <span className="auth-required">*</span></label>
+              <div className="auth-input-wrap">
+                <Icon name="lock" size={23} className="auth-input-icon" />
+                <input
+                  id="register-confirm-password"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  className="form-input auth-input"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-type your password"
-                  style={{ paddingRight: '44px' }}
-                  required 
+                  required
                 />
                 <button
+                  className="auth-password-toggle"
                   type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#79768e',
-                    padding: '6px'
-                  }}
-                >
-                  {showConfirmPassword ? '👁️' : '🔒'}
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}>
+                  <Icon name={showConfirmPassword ? 'eye-off' : 'eye'} size={22} />
                 </button>
               </div>
             </div>
 
-            {/* Password Reminder Message (Mandatory) */}
-            <div style={{
-              background: '#f5f2fd',
-              border: '1px solid #eedeff',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              fontSize: '0.78rem',
-              color: '#6e3aec',
-              lineHeight: 1.45,
-              marginBottom: '16px',
-              display: 'flex',
-              gap: '8px'
-            }}>
-              <span>💡</span>
-              <span>
-                <strong>Remember your password!</strong> You'll need it every time you log in to EventHub. This is your personal EventHub password.
-              </span>
-            </div>
 
-            <button 
-              type="submit" 
-              className="btn-primary-purple" 
-              style={{ width: '100%', justifyContent: 'center', padding: '12px 20px', fontSize: '0.92rem' }}
+            <button
+              type="submit"
+              className="auth-submit"
               disabled={loading}
             >
-              {loading ? 'Creating Account...' : 'Complete Account Setup'}
+              <span>{loading ? 'Creating Account...' : 'Complete Account Setup'}</span>
+              {loading ? <span className="auth-spinner" /> : <Icon name="arrow-right" size={24} />}
             </button>
 
-            <div style={{ textAlign: 'center', marginTop: '16px', fontSize: '0.82rem' }}>
-              <button
-                type="button"
-                onClick={() => { setMode('signin'); setError(''); setSuccess(''); }}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#6e3aec',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  padding: 0
-                }}
-              >
-                ← Back to Sign In
-              </button>
+            <div className="auth-account-link">
+              Already have an account?{' '}
+              <Link to="/login">
+                Sign in
+              </Link>
             </div>
           </form>
         )}
@@ -565,19 +501,19 @@ export const Login = () => {
               <label className="form-label">
                 Registered Email Address <span style={{ color: '#ef4444' }}>*</span>
               </label>
-              <input 
-                type="email" 
-                className="form-input" 
+              <input
+                type="email"
+                className="form-input"
                 value={forgotEmail}
                 onChange={(e) => setForgotEmail(e.target.value)}
                 placeholder="e.g. organizer@eventplatform.com"
-                required 
+                required
               />
             </div>
 
-            <button 
-              type="submit" 
-              className="btn-primary-purple" 
+            <button
+              type="submit"
+              className="btn-primary-purple"
               style={{ width: '100%', justifyContent: 'center', marginTop: '10px', padding: '12px 20px', fontSize: '0.92rem' }}
               disabled={loading}
             >
@@ -614,21 +550,21 @@ export const Login = () => {
               <label className="form-label">
                 Enter OTP Verification Code <span style={{ color: '#ef4444' }}>*</span>
               </label>
-              <input 
-                type="text" 
-                className="form-input" 
+              <input
+                type="text"
+                className="form-input"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
                 placeholder="6-digit code"
                 maxLength={6}
                 style={{ letterSpacing: '4px', fontSize: '1.1rem', textAlign: 'center', fontWeight: 700 }}
-                required 
+                required
               />
             </div>
 
-            <button 
-              type="submit" 
-              className="btn-primary-purple" 
+            <button
+              type="submit"
+              className="btn-primary-purple"
               style={{ width: '100%', justifyContent: 'center', marginTop: '10px', padding: '12px 20px', fontSize: '0.92rem' }}
               disabled={loading}
             >
@@ -675,14 +611,14 @@ export const Login = () => {
                 New Password <span style={{ color: '#ef4444' }}>*</span>
               </label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type={showNewPassword ? 'text' : 'password'} 
-                  className="form-input" 
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="form-input"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Enter new password (min 6 characters)"
                   style={{ paddingRight: '44px' }}
-                  required 
+                  required
                 />
                 <button
                   type="button"
@@ -707,14 +643,14 @@ export const Login = () => {
                 Confirm New Password <span style={{ color: '#ef4444' }}>*</span>
               </label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input 
-                  type={showConfirmNewPassword ? 'text' : 'password'} 
-                  className="form-input" 
+                <input
+                  type={showConfirmNewPassword ? 'text' : 'password'}
+                  className="form-input"
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   placeholder="Confirm new password"
                   style={{ paddingRight: '44px' }}
-                  required 
+                  required
                 />
                 <button
                   type="button"
@@ -734,9 +670,9 @@ export const Login = () => {
               </div>
             </div>
 
-            <button 
-              type="submit" 
-              className="btn-primary-purple" 
+            <button
+              type="submit"
+              className="btn-primary-purple"
               style={{ width: '100%', justifyContent: 'center', marginTop: '10px', padding: '12px 20px', fontSize: '0.92rem' }}
               disabled={loading}
             >
@@ -745,148 +681,31 @@ export const Login = () => {
           </form>
         )}
 
-        {/* Collapsible Demo Accounts Section (Kept intact and available) */}
-        <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid #f0edf7' }}>
-          <button
-            type="button"
-            onClick={() => setDemoAccountsOpen(!demoAccountsOpen)}
-            style={{
-              width: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              background: 'transparent',
-              border: 'none',
-              padding: '6px 12px',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              color: '#6e3aec',
-              cursor: 'pointer',
-              borderRadius: '8px',
-              transition: 'background 0.15s ease'
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.background = '#f7f5ff'}
-            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-          >
-            <span>✨ Demo Accounts</span>
-            <span style={{ fontSize: '0.72rem', transition: 'transform 0.2s', display: 'inline-block', transform: demoAccountsOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}>
-              ▼
-            </span>
-          </button>
-
-          {demoAccountsOpen && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}>
-              <div style={{ textAlign: 'center', marginBottom: '2px' }}>
-                <span style={{ fontSize: '0.72rem', color: '#8c88a3', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Select an account to auto-fill
-                </span>
-              </div>
-
-              {/* Organizer Quick Button */}
-              <button 
-                type="button" 
-                onClick={fillOrganizerCredentials}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  background: '#f3effe',
-                  color: '#6b35e8',
-                  border: '1px solid #dcd2f8',
-                  borderRadius: '8px',
-                  padding: '9px 12px',
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  cursor: 'pointer'
-                }}
-              >
-                <span>👑 Event Organizer</span>
-                <span style={{ fontSize: '0.72rem', color: '#7c41f5' }}>organizer@eventplatform.com</span>
-              </button>
-
-              {/* Participants Quick Buttons */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                <button 
-                  type="button" 
-                  onClick={() => fillParticipantCredentials('participant@eventplatform.com')}
-                  style={{
-                    background: '#eff6ff',
-                    color: '#2563eb',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '6px',
-                    padding: '8px 10px',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <div>👤 Participant 1</div>
-                  <div style={{ fontSize: '0.67rem', color: '#60a5fa', fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>participant@...</div>
-                </button>
-
-                <button 
-                  type="button" 
-                  onClick={() => fillParticipantCredentials('alice@eventplatform.com')}
-                  style={{
-                    background: '#eff6ff',
-                    color: '#2563eb',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '6px',
-                    padding: '8px 10px',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <div>👤 Participant 2 (Alice)</div>
-                  <div style={{ fontSize: '0.67rem', color: '#60a5fa', fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>alice@...</div>
-                </button>
-
-                <button 
-                  type="button" 
-                  onClick={() => fillParticipantCredentials('bob@eventplatform.com')}
-                  style={{
-                    background: '#eff6ff',
-                    color: '#2563eb',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '6px',
-                    padding: '8px 10px',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <div>👤 Participant 3 (Bob)</div>
-                  <div style={{ fontSize: '0.67rem', color: '#60a5fa', fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>bob@...</div>
-                </button>
-
-                <button 
-                  type="button" 
-                  onClick={() => fillParticipantCredentials('charlie@eventplatform.com')}
-                  style={{
-                    background: '#eff6ff',
-                    color: '#2563eb',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '6px',
-                    padding: '8px 10px',
-                    fontSize: '0.75rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <div>👤 Participant 4 (Charlie)</div>
-                  <div style={{ fontSize: '0.67rem', color: '#60a5fa', fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>charlie@...</div>
-                </button>
-              </div>
-            </div>
+        </main>
+      </section>
+      <aside className="login-promo-panel" aria-label="EventHub event management">
+        <div className="login-promo-copy">
+          {mode === 'register' ? (
+            <>
+              <h2>Get Started with<br /><span>EventHub</span></h2>
+              <p>Create events, manage registrations, and connect with your audience — all in one platform.</p>
+            </>
+          ) : (
+            <>
+              <h2>Create, Manage &amp;<br />Join <span>Events Effortlessly</span></h2>
+              <p>Organize events, manage registrations, and bring people together — all in one place.</p>
+            </>
           )}
         </div>
-      </div>
+        <img className="login-calendar-art" src={CalendarIllustration} alt="3D maroon calendar surrounded by participant, ticket, and megaphone icons" />
+        {mode === 'register' && (
+          <div className="signup-benefits">
+            <div><Icon name="calendar" size={33} /><span>Create<br />Events</span></div>
+            <div><Icon name="users" size={35} /><span>Manage<br />Registrations</span></div>
+            <div><Icon name="chart" size={34} /><span>Grow Your<br />Community</span></div>
+          </div>
+        )}
+      </aside>
     </div>
   );
 };

@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { KPICard } from '../../components/ui/KPICard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { formatDate, formatTime, formatDateTime, getRemainingRegistrationTime } from '../../utils/formatters';
+import { FilterToolbar } from '../../components/ui/FilterToolbar';
+import { CustomSelect } from '../../components/ui/CustomSelect';
 
 export const ParticipantOverview = () => {
   const { token, user } = useAuth();
@@ -28,6 +30,12 @@ export const ParticipantOverview = () => {
   // Table-level Search and Status Filter (Requirement 6)
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sortBy, setSortBy] = useState('date-desc');
+  const sortedRegistrations = useMemo(() => [...registrations].sort((left, right) => {
+    if (sortBy === 'title-asc') return (left.title || '').localeCompare(right.title || '');
+    const order = (left.event_date || '').localeCompare(right.event_date || '');
+    return sortBy === 'date-desc' ? -order : order;
+  }), [registrations, sortBy]);
 
   // Cancellation Modal State (Part 3 Section 5)
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -165,8 +173,9 @@ export const ParticipantOverview = () => {
           count={kpi.my_registrations}
           subtitle="Click to view active registrations"
           icon="🎫"
-          color="#2563eb"
+          color="#A94442"
           bg="var(--accent-light)"
+          isActive={activeFilter === 'active'}
           onClick={() => handleCardClick('active')}
         />
 
@@ -177,6 +186,7 @@ export const ParticipantOverview = () => {
           icon="✅"
           color="#059669"
           bg="var(--status-running-bg)"
+          isActive={activeFilter === 'completed'}
           onClick={() => handleCardClick('completed')}
         />
 
@@ -187,6 +197,7 @@ export const ParticipantOverview = () => {
           icon="🚫"
           color="#dc2626"
           bg="var(--status-cancelled-bg)"
+          isActive={activeFilter === 'cancelled'}
           onClick={() => handleCardClick('cancelled')}
         />
 
@@ -197,6 +208,7 @@ export const ParticipantOverview = () => {
           icon="⚠️"
           color="#d97706"
           bg="var(--warning-bg)"
+          isActive={activeFilter === 'missed'}
           onClick={() => handleCardClick('missed')}
         />
       </div>
@@ -235,7 +247,7 @@ export const ParticipantOverview = () => {
                     flexDirection: 'column',
                     justifyContent: 'space-between',
                     gap: '12px',
-                    border: '1px solid var(--border-subtle, #eae8f0)'
+                    border: '1px solid var(--border-subtle, #EBD8C8)'
                   }}
                 >
                   <div>
@@ -247,9 +259,9 @@ export const ParticipantOverview = () => {
                         <span style={{
                           fontSize: '0.74rem',
                           fontWeight: 700,
-                          color: '#6e3aec',
-                          background: '#f3effe',
-                          border: '1px solid #e3d7fa',
+                          color: '#A94442',
+                          background: '#F8EDE0',
+                          border: '1px solid #EBD8C8',
                           padding: '2px 8px',
                           borderRadius: '8px'
                         }}>
@@ -265,7 +277,7 @@ export const ParticipantOverview = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-subtle, #f1eff7)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid var(--border-subtle, #EBD8C8)' }}>
                     <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#059669' }}>
                       {ev.remaining_seats} seats remaining
                     </span>
@@ -284,49 +296,39 @@ export const ParticipantOverview = () => {
         </div>
       )}
 
-      {/* Dynamic Detail List Corresponding to Selected KPI Card */}
+      <FilterToolbar
+        search={searchFilter}
+        onSearch={setSearchFilter}
+        searchPlaceholder="Search events, venues, or details..."
+        activeCount={[searchFilter, statusFilter].filter(Boolean).length}
+        onClear={() => { setSearchFilter(''); setStatusFilter(''); }}
+        sortValue={sortBy}
+        onSortChange={setSortBy}
+        sortOptions={[
+          { value: 'date-desc', label: 'Date: latest' },
+          { value: 'date-asc', label: 'Date: earliest' },
+          { value: 'title-asc', label: 'Title: A to Z' }
+        ]}
+      >
+        <div className="filter-popover-grid">
+          <label className="filter-field">
+            <span>Registration status</span>
+            <CustomSelect className="form-control-select" ariaLabel="Registration status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} options={[
+              { value: '', label: 'All statuses' }, { value: 'active', label: 'Active only' }, { value: 'cancelled', label: 'Cancelled only' }
+            ]} />
+          </label>
+        </div>
+      </FilterToolbar>
+
       <div className="card">
-        <div className="card-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+        <div className="card-header">
           <div>
             <div className="card-title">{getFilterLabel()}</div>
             <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
               Showing {registrations.length} record(s)
             </span>
           </div>
-
-          {/* Useful Filters (Section 6) */}
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <input 
-              type="text" 
-              className="form-control" 
-              style={{ width: '180px', padding: '6px 10px', fontSize: '0.8125rem' }} 
-              placeholder="Search event or venue..." 
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-            />
-            <select
-              className="form-control"
-              style={{ width: '150px', padding: '6px 10px', fontSize: '0.8125rem' }}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="">All Statuses</option>
-              <option value="active">Active Only</option>
-              <option value="cancelled">Cancelled Only</option>
-            </select>
-            {(searchFilter || statusFilter) && (
-              <button 
-                className="btn btn-ghost btn-sm" 
-                style={{ fontSize: '0.75rem' }}
-                onClick={() => { setSearchFilter(''); setStatusFilter(''); }}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="card-body" style={{ padding: 0 }}>
+        </div>        <div className="card-body" style={{ padding: 0 }}>
           {tableLoading ? (
             <div className="loading-center">
               <div className="spinner" />
@@ -350,7 +352,7 @@ export const ParticipantOverview = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {registrations.map(r => {
+                  {sortedRegistrations.map(r => {
                     const isEventCancelled = r.event_status === 'cancelled';
                     const isRegCancelled = r.registration_status === 'cancelled';
                     const isCancelled = isEventCancelled || isRegCancelled;
