@@ -12,7 +12,7 @@ router.get('/overview', auth, requireParticipant, async (req, res, next) => {
     const kpiResult = await pool.query(
       `SELECT
         COUNT(*) FILTER (WHERE r.status = 'active' AND e.status != 'cancelled') AS my_registrations,
-        COUNT(*) FILTER (WHERE r.status = 'cancelled' OR e.status = 'cancelled') AS cancelled_events,
+        COUNT(*) FILTER (WHERE r.status = 'cancelled') AS cancelled_events,
         COUNT(*) FILTER (
           WHERE r.status = 'active'
           AND a.status = 'attended'
@@ -275,7 +275,7 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
       VALUES ($1, 'participant_registration', 'New Participant Registration', $2, $3, $4, $5);
     `, [
       event.organizer_id,
-      `${fullName} has successfully registered for your event "${event.title}".`,
+      `${fullName} has registered for your event "${event.title}" on ${istDateStr}.`,
       eventId,
       registration.id,
       registrationTimestamp
@@ -330,7 +330,10 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
     const regRes = await client.query(`
       SELECT r.*, e.id AS event_id, e.title AS event_title, e.event_date, e.start_time,
              e.status AS event_status, e.registration_deadline, e.organizer_id,
-             e.cancellation_cutoff_enabled
+             e.cancellation_cutoff_enabled,
+             ((e.event_date + e.start_time) AT TIME ZONE 'Asia/Kolkata') AS event_start_at,
+             ((e.event_date + e.end_time + CASE WHEN e.end_time < e.start_time THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END)
+               AT TIME ZONE 'Asia/Kolkata') AS event_end_at
       FROM registrations r
       JOIN events e ON r.event_id = e.id
       WHERE r.id = $1 AND r.participant_id = $2
@@ -349,7 +352,9 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
       return res.status(400).json({ error: 'This registration is already cancelled.' });
     }
 
-    if (reg.event_status === 'ended') {
+    const now = new Date();
+    const eventEndDateTime = new Date(reg.event_end_at);
+    if (reg.event_status === 'ended' || !Number.isFinite(eventEndDateTime.getTime()) || eventEndDateTime.getTime() <= now.getTime()) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Cannot cancel. This event has already ended.' });
     }
@@ -358,7 +363,6 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
       return res.status(400).json({ error: 'This event was already cancelled by the organizer.' });
     }
 
-    const now = new Date();
     const deadline = new Date(reg.registration_deadline);
     if (now > deadline) {
       await client.query('ROLLBACK');
@@ -368,9 +372,8 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
     }
 
     if (reg.cancellation_cutoff_enabled) {
-      const eventDateStr = reg.event_date.toISOString().split('T')[0];
-      const eventStartDateTime = new Date(`${eventDateStr}T${reg.start_time}`);
-      const hoursUntilStart = (eventStartDateTime - now) / (1000 * 60 * 60);
+      const eventStartDateTime = new Date(reg.event_start_at);
+      const hoursUntilStart = (eventStartDateTime.getTime() - now.getTime()) / (1000 * 60 * 60);
 
       if (hoursUntilStart < 24) {
         await client.query('ROLLBACK');
@@ -380,11 +383,28 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
       }
     }
 
-    await client.query(`
+    const cancellationResult = await client.query(`
       UPDATE registrations
       SET status = 'cancelled', cancelled_at = NOW(), updated_at = NOW()
-      WHERE id = $1;
-    `, [registrationId]);
+      WHERE id = $1 AND participant_id = $2 AND status = 'active'
+      RETURNING cancelled_at;
+    `, [registrationId, participantId]);
+
+    if (cancellationResult.rowCount !== 1) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This registration is no longer active.' });
+    }
+
+    const cancelledAt = cancellationResult.rows[0].cancelled_at;
+    const cancellationDateTime = new Date(cancelledAt).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
 
     await client.query(`
       UPDATE events
@@ -393,13 +413,25 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
     `, [reg.event_id]);
 
     await client.query(`
-      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id)
-      VALUES ($1, 'participant_cancellation', 'Registration Cancelled', $2, $3, $4);
+      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
+      VALUES ($1, 'participant_cancellation', 'Participant Registration Cancelled', $2, $3, $4, $5);
     `, [
       reg.organizer_id,
-      `${reg.snapshot_name} cancelled their registration for "${reg.event_title}" on ${now.toLocaleDateString()} at ${now.toLocaleTimeString()}. One seat has been released.`,
+      `${reg.snapshot_name} has cancelled their registration for your event "${reg.event_title}" on ${cancellationDateTime}. One seat has been released.`,
       reg.event_id,
-      registrationId
+      registrationId,
+      cancelledAt
+    ]);
+
+    await client.query(`
+      INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
+      VALUES ($1, 'registration_cancellation', 'Registration Cancelled Successfully', $2, $3, $4, $5);
+    `, [
+      participantId,
+      `Your registration for "${reg.event_title}" has been cancelled successfully.`,
+      reg.event_id,
+      registrationId,
+      cancelledAt
     ]);
 
     await client.query('COMMIT');
@@ -428,7 +460,7 @@ router.get('/my-registrations', auth, requireParticipant, async (req, res, next)
     if (filter === 'active') {
       whereConditions.push("r.status = 'active' AND e.status != 'cancelled'");
     } else if (filter === 'cancelled') {
-      whereConditions.push("(r.status = 'cancelled' OR e.status = 'cancelled')");
+      whereConditions.push("r.status = 'cancelled'");
     } else if (filter === 'completed') {
       whereConditions.push("r.status = 'active' AND a.status = 'attended' AND e.status != 'cancelled'");
     } else if (filter === 'missed') {
@@ -443,7 +475,7 @@ router.get('/my-registrations', auth, requireParticipant, async (req, res, next)
 
     if (status) {
       if (status === 'cancelled') {
-        whereConditions.push("(r.status = 'cancelled' OR e.status = 'cancelled')");
+        whereConditions.push("r.status = 'cancelled'");
       } else if (status === 'active') {
         whereConditions.push("r.status = 'active' AND e.status != 'cancelled'");
       }
@@ -452,13 +484,16 @@ router.get('/my-registrations', auth, requireParticipant, async (req, res, next)
     const query = `
       SELECT r.id AS registration_id, r.status AS registration_status,
              r.registered_at, r.cancelled_at, r.snapshot_name, r.snapshot_email,
-             e.id AS event_id, e.title, e.event_date, e.start_time, e.end_time,
+             e.id AS event_id, e.title, e.event_date::text AS event_date, e.start_time, e.end_time,
+             ((e.event_date + e.start_time) AT TIME ZONE 'Asia/Kolkata') AS event_start_at,
+             ((e.event_date + e.end_time + CASE WHEN e.end_time < e.start_time THEN INTERVAL '1 day' ELSE INTERVAL '0 day' END)
+               AT TIME ZONE 'Asia/Kolkata') AS event_end_at,
              e.venue_name, e.city, e.location, e.status AS event_status,
              e.registration_deadline, e.cancellation_cutoff_enabled, e.currency, e.amount_per_person,
              COALESCE(a.status, 'not_attended') AS attendance_status,
              CASE
-               WHEN e.status = 'cancelled' THEN 'Event Cancelled by Organizer'
                WHEN r.status = 'cancelled' THEN 'Registration Cancelled by You'
+               WHEN e.status = 'cancelled' THEN 'Event Cancelled by Organizer'
                ELSE 'Active'
              END AS cancellation_origin
       FROM registrations r

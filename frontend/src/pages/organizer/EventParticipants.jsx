@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { formatDateTime } from '../../utils/formatters';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const EventParticipants = () => {
   const { id } = useParams();
@@ -29,10 +30,16 @@ export const EventParticipants = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [attendanceFilter, setAttendanceFilter] = useState('');
   const [sortBy, setSortBy] = useState('name-asc');
+  const [page, setPage] = useState(1);
   const sortedParticipants = useMemo(() => [...data.participants].sort((left, right) => {
     const order = (left.snapshot_name || '').localeCompare(right.snapshot_name || '');
     return sortBy === 'name-desc' ? -order : order;
   }), [data.participants, sortBy]);
+  const pageSize = 5;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedParticipants.length / pageSize)));
+  const pageParticipants = sortedParticipants.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [searchFilter, statusFilter, attendanceFilter, sortBy]);
 
   const fetchParticipants = async () => {
     try {
@@ -241,7 +248,7 @@ export const EventParticipants = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedParticipants.map(p => {
+                  {pageParticipants.map(p => {
                     const isCancelled = p.registration_status === 'cancelled';
 
                     return (
@@ -318,6 +325,7 @@ export const EventParticipants = () => {
             </div>
           )}
         </div>
+        {!loading && <Pagination page={currentPage} totalItems={sortedParticipants.length} pageSize={pageSize} onPageChange={setPage} />}
       </div>
 
       {/* Participant Registration Snapshot Details Modal (Section 6 bullet 3) */}

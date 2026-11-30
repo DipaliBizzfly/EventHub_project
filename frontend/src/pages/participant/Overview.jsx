@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { KPICard } from '../../components/ui/KPICard';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { formatDate, formatTime, formatDateTime, getRemainingRegistrationTime } from '../../utils/formatters';
+import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency, getRemainingRegistrationTime } from '../../utils/formatters';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const ParticipantOverview = () => {
   const { token, user } = useAuth();
@@ -31,17 +32,32 @@ export const ParticipantOverview = () => {
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState('date-desc');
+  const [page, setPage] = useState(1);
   const sortedRegistrations = useMemo(() => [...registrations].sort((left, right) => {
     if (sortBy === 'title-asc') return (left.title || '').localeCompare(right.title || '');
     const order = (left.event_date || '').localeCompare(right.event_date || '');
     return sortBy === 'date-desc' ? -order : order;
   }), [registrations, sortBy]);
+  const pageSize = 5;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedRegistrations.length / pageSize)));
+  const pageRegistrations = sortedRegistrations.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [activeFilter, searchFilter, statusFilter, sortBy]);
 
   // Cancellation Modal State (Part 3 Section 5)
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [selectedReg, setSelectedReg] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', message: '' });
+  const [selectedEvent, setSelectedEvent] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState('');
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = setInterval(() => setCurrentTime(Date.now()), 30000);
+    return () => clearInterval(interval);
+  }, []);
 
   const fetchKPI = async () => {
     try {
@@ -102,6 +118,30 @@ export const ParticipantOverview = () => {
     setActiveFilter(filterType);
     setStatusFilter('');
     setSearchFilter('');
+  };
+
+  const handleViewDetails = async (registration) => {
+    setDetailsLoading(true);
+    setDetailsError('');
+    setSelectedEvent(null);
+    try {
+      const res = await fetch(`/api/participant/events/${registration.event_id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not load event details.');
+      setSelectedEvent(data.event);
+    } catch (err) {
+      setDetailsError(err.message || 'Could not load event details.');
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const openCancelDialog = (registration) => {
+    setSelectedReg(registration);
+    setFeedback({ type: '', message: '' });
+    setCancelModalOpen(true);
   };
 
   // Participant Cancellation Flow (Section 5.3)
@@ -191,9 +231,9 @@ export const ParticipantOverview = () => {
         />
 
         <KPICard 
-          title="Cancelled Events"
+          title="Cancelled Events by You"
           count={kpi.cancelled_events}
-          subtitle="Events cancelled by you"
+          subtitle="Events you cancelled after registering."
           icon="🚫"
           color="#dc2626"
           bg="var(--status-cancelled-bg)"
@@ -325,7 +365,7 @@ export const ParticipantOverview = () => {
           <div>
             <div className="card-title">{getFilterLabel()}</div>
             <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
-              Showing {registrations.length} record(s)
+              {registrations.length} matching record(s)
             </span>
           </div>
         </div>        <div className="card-body" style={{ padding: 0 }}>
@@ -349,13 +389,25 @@ export const ParticipantOverview = () => {
                     <th>Date & Time</th>
                     <th>Location</th>
                     <th>Registered At</th>
+                    {activeFilter === 'active' && <th>Actions</th>}
+                    {activeFilter === 'cancelled' && <th>Cancelled At</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedRegistrations.map(r => {
+                  {pageRegistrations.map(r => {
                     const isEventCancelled = r.event_status === 'cancelled';
                     const isRegCancelled = r.registration_status === 'cancelled';
                     const isCancelled = isEventCancelled || isRegCancelled;
+                      const now = currentTime;
+                      const scheduledEnd = new Date(r.event_end_at).getTime();
+                      const scheduledStart = new Date(r.event_start_at).getTime();
+                      const registrationDeadline = new Date(r.registration_deadline).getTime();
+                      const cancellationEligible = r.registration_status === 'active'
+                        && !['ended', 'cancelled'].includes(r.event_status)
+                        && Number.isFinite(scheduledEnd) && scheduledEnd > now
+                        && Number.isFinite(registrationDeadline) && registrationDeadline >= now
+                        && (!r.cancellation_cutoff_enabled
+                          || (Number.isFinite(scheduledStart) && scheduledStart - now >= 24 * 60 * 60 * 1000));
 
                     return (
                       <tr key={r.registration_id} className={isCancelled ? 'badge-row-cancelled' : ''}>
@@ -366,7 +418,7 @@ export const ParticipantOverview = () => {
                               ⚠️ Cancelled by Organizer
                             </span>
                           )}
-                          {!isEventCancelled && isRegCancelled && (
+                          {isRegCancelled && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--danger)', fontWeight: 500, display: 'inline-block', marginTop: '2px' }}>
                               🚫 Registration Cancelled
                             </span>
@@ -377,6 +429,23 @@ export const ParticipantOverview = () => {
                         </td>
                         <td>{r.venue_name || r.city || 'TBD'}</td>
                         <td>{formatDateTime(r.registered_at)}</td>
+                        {activeFilter === 'cancelled' && <td>{formatDateTime(r.cancelled_at)}</td>}
+                        {activeFilter === 'active' && (
+                          <td>
+                            {r.registration_status === 'active' ? (
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleViewDetails(r)}>
+                                  View Details
+                                </button>
+                              {cancellationEligible && (
+                                <button type="button" className="btn btn-danger btn-sm" onClick={() => openCancelDialog(r)}>
+                                  Cancel Registration
+                                </button>
+                              )}
+                              </div>
+                            ) : <span className="text-muted">—</span>}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -385,20 +454,53 @@ export const ParticipantOverview = () => {
             </div>
           )}
         </div>
+        {!tableLoading && <Pagination page={currentPage} totalItems={sortedRegistrations.length} pageSize={pageSize} onPageChange={setPage} />}
       </div>
 
       {/* Confirmation Dialog for Cancellation (Part 3 Section 5.3 step 3) */}
       <ConfirmDialog 
         isOpen={cancelModalOpen}
-        title="Confirm Registration Cancellation"
-        message={`Are you sure you want to cancel your registration for "${selectedReg?.title}"? This will release your seat back to the available pool.`}
-        confirmText="Confirm Cancellation"
-        cancelText="Go Back"
+        title="Cancel Registration"
+        message={`Event: ${selectedReg?.title || ''}. Are you sure you want to cancel your registration for this event?`}
+        confirmText="Yes, Cancel Registration"
+        cancelText="Keep Registration"
         isDestructive={true}
         onConfirm={handleConfirmCancel}
         onCancel={() => { setCancelModalOpen(false); setSelectedReg(null); }}
         loading={actionLoading}
       />
+
+      {(detailsLoading || detailsError || selectedEvent) && (
+        <div className="modal-overlay" onClick={() => { setSelectedEvent(null); setDetailsError(''); }}>
+          <div className="modal" style={{ maxWidth: '640px' }} onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{selectedEvent?.title || (detailsLoading ? 'Loading event details…' : 'Event details')}</h3>
+              <button type="button" className="icon-btn" aria-label="Close event details" onClick={() => { setSelectedEvent(null); setDetailsError(''); }}>×</button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '0.88rem' }}>
+              {detailsLoading ? <div className="loading-center"><div className="spinner spinner-sm" /><span>Loading event details...</span></div> : detailsError ? (
+                <div className="alert alert-error">{detailsError}</div>
+              ) : selectedEvent && <>
+                <div><strong>Description:</strong><p style={{ marginTop: '4px', lineHeight: 1.5, color: 'var(--text-secondary)' }}>{selectedEvent.description || 'No event description has been added.'}</p></div>
+                <div><strong>Event date:</strong> {formatDate(selectedEvent.event_date)}</div>
+                <div><strong>Start and end:</strong> {formatTime(selectedEvent.start_time)} – {formatTime(selectedEvent.end_time)} ({calculateDuration(selectedEvent.start_time, selectedEvent.end_time)})</div>
+                <div><strong>Venue:</strong> {selectedEvent.venue_name || 'Not specified'}</div>
+                <div><strong>City:</strong> {selectedEvent.city || 'Not specified'}</div>
+                <div><strong>Location / address:</strong> {selectedEvent.full_address || selectedEvent.location || 'Not specified'}</div>
+                <div><strong>Event type:</strong> {selectedEvent.event_type || 'General'}</div>
+                <div><strong>Registration capacity:</strong> {selectedEvent.capacity}</div>
+                <div><strong>Available seats:</strong> {Math.max(0, Number(selectedEvent.remaining_seats ?? selectedEvent.capacity - selectedEvent.active_registrations))}</div>
+                <div><strong>Registration deadline:</strong> {formatDateTime(selectedEvent.registration_deadline)}</div>
+                <div><strong>Entry fee:</strong> {selectedEvent.money_collection_enabled ? `${formatCurrency(selectedEvent.amount_per_person, selectedEvent.currency)} per person` : 'Free entry'}</div>
+                {selectedEvent.cancellation_cutoff_enabled && <p className="text-muted" style={{ fontSize: '0.75rem' }}>Cancellations are blocked within 24 hours of the event start time.</p>}
+              </>}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setSelectedEvent(null); setDetailsError(''); }}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

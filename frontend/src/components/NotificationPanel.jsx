@@ -9,10 +9,10 @@ export const NotificationPanel = ({
   onMarkAsRead, 
   onMarkAllAsRead 
 }) => {
-  if (!isOpen) return null;
-
   const [visibleCount, setVisibleCount] = useState(5);
   const [showAllModal, setShowAllModal] = useState(false);
+
+  if (!isOpen) return null;
 
   const displayedNotifications = notifications.slice(0, visibleCount);
   const hasMore = notifications.length > visibleCount;

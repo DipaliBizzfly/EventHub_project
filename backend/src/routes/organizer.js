@@ -13,16 +13,25 @@ router.get('/overview', auth, requireOrganizer, async (req, res, next) => {
     const eventCountsResult = await pool.query(
       `SELECT
         COUNT(*) FILTER (WHERE TRUE) AS total_events,
-        COUNT(*) FILTER (WHERE status = 'upcoming') AS upcoming_events,
         COUNT(*) FILTER (
           WHERE status <> 'cancelled'
-            AND event_date + start_time <= LOCALTIMESTAMP
+            AND event_date + start_time > (NOW() AT TIME ZONE 'Asia/Kolkata')
+        ) AS upcoming_events,
+        COUNT(*) FILTER (
+          WHERE status <> 'cancelled'
+            AND event_date + start_time <= (NOW() AT TIME ZONE 'Asia/Kolkata')
             AND event_date + end_time + CASE
               WHEN end_time < start_time THEN INTERVAL '1 day'
               ELSE INTERVAL '0 day'
-            END > LOCALTIMESTAMP
+            END > (NOW() AT TIME ZONE 'Asia/Kolkata')
         ) AS running_events,
-        COUNT(*) FILTER (WHERE status = 'ended') AS ended_events,
+        COUNT(*) FILTER (
+          WHERE status <> 'cancelled'
+            AND event_date + end_time + CASE
+              WHEN end_time < start_time THEN INTERVAL '1 day'
+              ELSE INTERVAL '0 day'
+            END <= (NOW() AT TIME ZONE 'Asia/Kolkata')
+        ) AS ended_events,
         COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled_events
        FROM events WHERE organizer_id = $1`,
       [organizerId]
@@ -65,11 +74,20 @@ router.get('/events', auth, requireOrganizer, async (req, res, next) => {
     if (status) {
       if (status === 'running') {
         whereClauses.push(`e.status <> 'cancelled'`);
-        whereClauses.push(`e.event_date + e.start_time <= LOCALTIMESTAMP`);
+        whereClauses.push(`e.event_date + e.start_time <= (NOW() AT TIME ZONE 'Asia/Kolkata')`);
         whereClauses.push(`e.event_date + e.end_time + CASE
           WHEN e.end_time < e.start_time THEN INTERVAL '1 day'
           ELSE INTERVAL '0 day'
-        END > LOCALTIMESTAMP`);
+        END > (NOW() AT TIME ZONE 'Asia/Kolkata')`);
+      } else if (status === 'upcoming') {
+        whereClauses.push(`e.status <> 'cancelled'`);
+        whereClauses.push(`e.event_date + e.start_time > (NOW() AT TIME ZONE 'Asia/Kolkata')`);
+      } else if (status === 'ended') {
+        whereClauses.push(`e.status <> 'cancelled'`);
+        whereClauses.push(`e.event_date + e.end_time + CASE
+          WHEN e.end_time < e.start_time THEN INTERVAL '1 day'
+          ELSE INTERVAL '0 day'
+        END <= (NOW() AT TIME ZONE 'Asia/Kolkata')`);
       } else {
         whereClauses.push(`e.status = $${paramIdx++}`);
         params.push(status);
@@ -101,7 +119,7 @@ router.get('/events', auth, requireOrganizer, async (req, res, next) => {
     }
 
     const query = `
-      SELECT e.id, e.title, e.description, ${status === 'running' ? "'running'" : 'e.status'} AS status, e.event_date, e.start_time, e.end_time,
+      SELECT e.id, e.title, e.description, ${status === 'running' ? "'running'" : status === 'upcoming' ? "'upcoming'" : status === 'ended' ? "'ended'" : 'e.status'} AS status, e.event_date::text AS event_date, e.start_time, e.end_time,
              e.event_type, e.city, e.location, e.venue_name, e.full_address,
              e.capacity, e.active_registrations, e.created_at,
              e.money_collection_enabled, e.amount_per_person, e.currency,
@@ -248,6 +266,44 @@ router.post('/events', auth, requireOrganizer, async (req, res, next) => {
     `, [req.user.id, `Created event "${createdEvent.title}"`, createdEvent.id]);
 
     await client.query('COMMIT');
+
+    const eventCreatedNotificationSql = `
+      INSERT INTO notifications (recipient_id, type, title, message, event_id)
+      SELECT $1, 'event_created', 'Event Created Successfully', $2, $3
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications
+        WHERE recipient_id = $1 AND type = 'event_created' AND event_id = $3
+      )
+      RETURNING id;
+    `;
+    const eventCreatedNotificationValues = [
+      req.user.id,
+      `Your event "${createdEvent.title}" has been created successfully.`,
+      createdEvent.id
+    ];
+
+    try {
+      await client.query('BEGIN');
+      await client.query(eventCreatedNotificationSql, eventCreatedNotificationValues);
+      await client.query('COMMIT');
+    } catch (notificationError) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+      console.error('Event was created, but its organizer notification insert failed; retrying once.', {
+        eventId: createdEvent.id,
+        organizerId: req.user.id,
+        error: notificationError.stack || notificationError.message
+      });
+      try {
+        await pool.query(eventCreatedNotificationSql, eventCreatedNotificationValues);
+      } catch (retryError) {
+        console.error('Event-created notification retry failed.', {
+          eventId: createdEvent.id,
+          organizerId: req.user.id,
+          error: retryError.stack || retryError.message
+        });
+      }
+    }
+
     res.status(201).json({ event: createdEvent });
   } catch (err) {
     await client.query('ROLLBACK');
@@ -698,8 +754,9 @@ router.get('/history', auth, requireOrganizer, async (req, res, next) => {
 // GET /api/organizer/activities - Paginated full recent activity records
 router.get('/activities', auth, requireOrganizer, async (req, res, next) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const requestedLimit = parseInt(req.query.limit, 10) || 5;
+    const limit = Math.min(5, Math.max(1, requestedLimit));
     const offset = (page - 1) * limit;
 
     const countRes = await pool.query(

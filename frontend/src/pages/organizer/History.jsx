@@ -4,6 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { formatDate } from '../../utils/formatters';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const OrganizerHistory = () => {
   const { token } = useAuth();
@@ -20,6 +21,7 @@ export const OrganizerHistory = () => {
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [sortBy, setSortBy] = useState('date-desc');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     setStatusFilter(initialStatus);
@@ -63,6 +65,11 @@ export const OrganizerHistory = () => {
     const order = (left.event_date || '').localeCompare(right.event_date || '');
     return sortBy === 'date-asc' ? order : -order;
   }), [filteredHistory, sortBy]);
+  const pageSize = 5;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedHistory.length / pageSize)));
+  const pageHistory = sortedHistory.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [searchFilter, statusFilter, sortBy]);
 
   return (
     <div>
@@ -129,7 +136,7 @@ export const OrganizerHistory = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedHistory.map(ev => {
+                  {pageHistory.map(ev => {
                     const isCancelled = ev.status === 'cancelled';
 
                     return (
@@ -172,6 +179,7 @@ export const OrganizerHistory = () => {
             </div>
           )}
         </div>
+        {!loading && <Pagination page={currentPage} totalItems={sortedHistory.length} pageSize={pageSize} onPageChange={setPage} />}
       </div>
     </div>
   );

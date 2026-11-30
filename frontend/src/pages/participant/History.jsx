@@ -3,6 +3,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const ParticipantHistory = () => {
   const { token } = useAuth();
@@ -13,6 +14,7 @@ export const ParticipantHistory = () => {
   const [searchFilter, setSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortBy, setSortBy] = useState('date-desc');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     const fetchHistory = async () => {
@@ -59,6 +61,11 @@ export const ParticipantHistory = () => {
     const order = (left.event_date || '').localeCompare(right.event_date || '');
     return sortBy === 'date-asc' ? order : -order;
   }), [filteredHistory, sortBy]);
+  const pageSize = 5;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedHistory.length / pageSize)));
+  const pageHistory = sortedHistory.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [searchFilter, statusFilter, sortBy]);
 
   return (
     <div>
@@ -123,7 +130,7 @@ export const ParticipantHistory = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedHistory.map(item => {
+                  {pageHistory.map(item => {
                     const isEventCancelled = item.event_status === 'cancelled';
                     const isRegCancelled = item.registration_status === 'cancelled';
                     const isCancelled = isEventCancelled || isRegCancelled;
@@ -132,6 +139,11 @@ export const ParticipantHistory = () => {
                       <tr key={item.registration_id} className={isCancelled ? 'badge-row-cancelled' : ''}>
                         <td style={{ fontWeight: 600 }}>
                           <div>{item.title}</div>
+                          {isRegCancelled && (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--danger)', fontWeight: 500, display: 'inline-block', marginTop: '2px' }}>
+                              Registration Cancelled by You
+                            </span>
+                          )}
                           {isEventCancelled && (
                             <span style={{ fontSize: '0.75rem', color: 'var(--danger)', fontWeight: 500, display: 'inline-block', marginTop: '2px' }}>
                               ⚠️ Event Cancelled by Organizer
@@ -151,6 +163,7 @@ export const ParticipantHistory = () => {
             </div>
           )}
         </div>
+        {!loading && <Pagination page={currentPage} totalItems={sortedHistory.length} pageSize={pageSize} onPageChange={setPage} />}
       </div>
     </div>
   );

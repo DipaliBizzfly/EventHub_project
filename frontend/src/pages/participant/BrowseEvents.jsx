@@ -6,6 +6,7 @@ import { Icon } from '../../components/ui/Icon';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { DateTimePicker } from '../../components/ui/DateTimePicker';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 import { getUpcomingDeadlineCategory } from '../../utils/eventCategorization';
 import { formatDate, formatTime, formatDateTime, calculateDuration, formatCurrency, getRemainingRegistrationTime } from '../../utils/formatters';
 
@@ -31,6 +32,7 @@ export const BrowseEvents = () => {
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('date-asc');
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     const clock = window.setInterval(() => setCurrentTime(new Date()), 30000);
@@ -47,6 +49,11 @@ export const BrowseEvents = () => {
     const order = (left.event_date || '').localeCompare(right.event_date || '');
     return sortBy === 'date-desc' ? -order : order;
   }), [filteredEvents, sortBy]);
+  const pageSize = 5;
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedEvents.length / pageSize)));
+  const pageEvents = sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [tab, search, location, venue, eventType, statusFilter, dateFrom, dateTo, sortBy]);
 
   // Selected event for registration or full details view
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -273,7 +280,7 @@ export const BrowseEvents = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
-          {sortedEvents.map(ev => {
+          {pageEvents.map(ev => {
             const isDeadlinePassed = new Date() > new Date(ev.registration_deadline);
             const isFull = ev.remaining_seats <= 0;
             const canRegister = !ev.is_already_registered && !isDeadlinePassed && !isFull && ev.status !== 'cancelled' && ev.status !== 'ended';
@@ -366,6 +373,7 @@ export const BrowseEvents = () => {
           })}
         </div>
       )}
+      {!loading && sortedEvents.length > 0 && <Pagination page={currentPage} totalItems={sortedEvents.length} pageSize={pageSize} onPageChange={setPage} />}
 
       {/* Requirement 10: Real-Time Available Seats breakdown in Event Details Modal */}
       {selectedEvent && !registerModalOpen && (

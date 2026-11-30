@@ -6,6 +6,7 @@ import { Icon } from '../../components/ui/Icon';
 import { FilterToolbar } from '../../components/ui/FilterToolbar';
 import { DateTimePicker } from '../../components/ui/DateTimePicker';
 import { CustomSelect } from '../../components/ui/CustomSelect';
+import { Pagination } from '../../components/ui/Pagination';
 import { formatDate, formatTime } from '../../utils/formatters';
 
 export const OrganizerEvents = () => {
@@ -29,12 +30,19 @@ export const OrganizerEvents = () => {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('date-asc');
+  const [page, setPage] = useState(1);
 
   const sortedEvents = useMemo(() => [...events].sort((left, right) => {
     if (sortBy === 'title-asc') return (left.title || '').localeCompare(right.title || '');
     const order = (left.event_date || '').localeCompare(right.event_date || '');
     return sortBy === 'date-desc' ? -order : order;
   }), [events, sortBy]);
+  const pageSize = 5;
+  const totalPages = Math.max(1, Math.ceil(sortedEvents.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageEvents = sortedEvents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  useEffect(() => { setPage(1); }, [statusFilter, searchFilter, locationFilter, typeFilter, dateFrom, dateTo, sortBy]);
 
   const fetchEvents = async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -240,7 +248,7 @@ export const OrganizerEvents = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedEvents.map(ev => {
+                  {pageEvents.map(ev => {
                     const isCancelled = ev.status === 'cancelled';
 
                     return (
@@ -286,6 +294,7 @@ export const OrganizerEvents = () => {
             </div>
           )}
         </div>
+        {!loading && sortedEvents.length > 0 && <Pagination page={currentPage} totalItems={sortedEvents.length} pageSize={pageSize} onPageChange={setPage} />}
       </div>
 
       {/* Create Event Modal (Section 2) */}

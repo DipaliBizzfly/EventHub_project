@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { KPICard } from '../../components/ui/KPICard';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const OrganizerOverview = () => {
   const { token } = useAuth();
@@ -44,7 +45,7 @@ export const OrganizerOverview = () => {
   const fetchPaginatedActivities = async (targetPage = 1) => {
     setActivityLoading(true);
     try {
-      const res = await fetch(`/api/organizer/activities?page=${targetPage}&limit=10`, {
+      const res = await fetch(`/api/organizer/activities?page=${targetPage}&limit=5`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
@@ -222,6 +223,12 @@ export const OrganizerOverview = () => {
               <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
                 Page <strong>{page}</strong> of <strong>{totalPages}</strong>
               </span>
+
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {Array.from({ length: totalPages }, (_, index) => index + 1).map(pageNumber => (
+                  <button key={pageNumber} type="button" className={pageNumber === page ? 'btn-primary-purple' : 'btn btn-secondary btn-sm'} disabled={activityLoading} aria-current={pageNumber === page ? 'page' : undefined} onClick={() => fetchPaginatedActivities(pageNumber)}>{pageNumber}</button>
+                ))}
+              </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
