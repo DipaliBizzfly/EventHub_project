@@ -272,7 +272,11 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
     // 1. Organizer Notification
     await client.query(`
       INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
-      VALUES ($1, 'participant_registration', 'New Participant Registration', $2, $3, $4, $5);
+      SELECT $1, 'participant_registration', 'New Participant Registration', $2, $3, $4, $5
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications
+        WHERE recipient_id = $1 AND type = 'participant_registration' AND registration_id = $4
+      );
     `, [
       event.organizer_id,
       `${fullName} has registered for your event "${event.title}" on ${istDateStr}.`,
@@ -284,7 +288,11 @@ router.post('/events/:id/register', auth, requireParticipant, async (req, res, n
     // 2. Participant Notification (Same exact registration timestamp)
     await client.query(`
       INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
-      VALUES ($1, 'registration_success', 'Registration Successful', $2, $3, $4, $5);
+      SELECT $1, 'registration_success', 'Registration Confirmation', $2, $3, $4, $5
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications
+        WHERE recipient_id = $1 AND type = 'registration_success' AND registration_id = $4
+      );
     `, [
       participantId,
       `You have successfully registered for "${event.title}".`,
@@ -326,6 +334,15 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
     const participantId = req.user.id;
 
     await client.query('BEGIN');
+
+    // Lock the event first so this cancellation cannot race an organizer cancellation.
+    await client.query(`
+      SELECT e.id
+      FROM registrations r
+      JOIN events e ON e.id = r.event_id
+      WHERE r.id = $1 AND r.participant_id = $2
+      FOR UPDATE OF e
+    `, [registrationId, participantId]);
 
     const regRes = await client.query(`
       SELECT r.*, e.id AS event_id, e.title AS event_title, e.event_date, e.start_time,
@@ -414,7 +431,11 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
 
     await client.query(`
       INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
-      VALUES ($1, 'participant_cancellation', 'Participant Registration Cancelled', $2, $3, $4, $5);
+      SELECT $1, 'participant_cancellation', 'Participant Registration Cancelled', $2, $3, $4, $5
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications
+        WHERE recipient_id = $1 AND type = 'participant_cancellation' AND registration_id = $4
+      );
     `, [
       reg.organizer_id,
       `${reg.snapshot_name} has cancelled their registration for your event "${reg.event_title}" on ${cancellationDateTime}. One seat has been released.`,
@@ -425,7 +446,11 @@ router.post('/registrations/:id/cancel', auth, requireParticipant, async (req, r
 
     await client.query(`
       INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
-      VALUES ($1, 'registration_cancellation', 'Registration Cancelled Successfully', $2, $3, $4, $5);
+      SELECT $1, 'registration_cancellation', 'Registration Cancellation Confirmation', $2, $3, $4, $5
+      WHERE NOT EXISTS (
+        SELECT 1 FROM notifications
+        WHERE recipient_id = $1 AND type = 'registration_cancellation' AND registration_id = $4
+      );
     `, [
       participantId,
       `Your registration for "${reg.event_title}" has been cancelled successfully.`,
@@ -536,15 +561,21 @@ router.get('/history', auth, requireParticipant, async (req, res, next) => {
 // Notifications endpoints for Participants
 router.get('/notifications', auth, requireParticipant, async (req, res, next) => {
   try {
-    const result = await pool.query(
+    const [result, unreadResult] = await Promise.all([
+      pool.query(
       `SELECT id, type, title, message, event_id, is_read, created_at
        FROM notifications
        WHERE recipient_id = $1
        ORDER BY created_at DESC
        LIMIT 50`,
       [req.user.id]
-    );
-    const unreadCount = result.rows.filter(n => !n.is_read).length;
+      ),
+      pool.query(
+        'SELECT COUNT(*)::int AS unread_count FROM notifications WHERE recipient_id = $1 AND is_read = FALSE',
+        [req.user.id]
+      )
+    ]);
+    const unreadCount = unreadResult.rows[0].unread_count;
     res.json({ notifications: result.rows, unread_count: unreadCount });
   } catch (err) {
     next(err);

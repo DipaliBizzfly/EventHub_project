@@ -508,40 +508,66 @@ router.post('/events/:id/cancel', auth, requireOrganizer, async (req, res, next)
   try {
     const eventId = req.params.id;
 
-    const checkRes = await client.query(
-      'SELECT * FROM events WHERE id = $1 AND organizer_id = $2',
-      [eventId, req.user.id]
-    );
+    await client.query('BEGIN');
+    const checkRes = await client.query(`
+      SELECT e.*, e.event_date::text AS event_date_text, u.full_name AS organizer_name
+      FROM events e
+      JOIN users u ON u.id = e.organizer_id
+      WHERE e.id = $1 AND e.organizer_id = $2
+      FOR UPDATE OF e
+    `, [eventId, req.user.id]);
 
     if (checkRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Event not found.' });
     }
 
     const currentEvent = checkRes.rows[0];
     if (currentEvent.status === 'ended' || currentEvent.status === 'cancelled') {
+      await client.query('ROLLBACK');
       return res.status(400).json({ error: `Event is already ${currentEvent.status}.` });
     }
 
-    await client.query('BEGIN');
-
     // Set event status to cancelled
-    await client.query(`
+    const cancellationResult = await client.query(`
       UPDATE events SET status = 'cancelled', updated_at = NOW() WHERE id = $1
+      RETURNING updated_at AS cancelled_at
     `, [eventId]);
+    const cancelledAt = cancellationResult.rows[0].cancelled_at;
+    const cancellationDateTime = new Date(cancelledAt).toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
 
     // Notify all active participants
     const participants = await client.query(`
-      SELECT participant_id FROM registrations WHERE event_id = $1 AND status = 'active'
+      SELECT id AS registration_id, participant_id
+      FROM registrations
+      WHERE event_id = $1 AND status = 'active'
+      ORDER BY id
+      FOR UPDATE
     `, [eventId]);
 
     for (const p of participants.rows) {
       await client.query(`
-        INSERT INTO notifications (recipient_id, type, title, message, event_id)
-        VALUES ($1, 'event_cancellation', 'Event Cancelled', $2, $3)
+        INSERT INTO notifications (recipient_id, type, title, message, event_id, registration_id, created_at)
+        SELECT $1, 'event_cancellation', 'Event Cancelled by Organizer', $2, $3, $4, $5
+        WHERE NOT EXISTS (
+          SELECT 1 FROM notifications
+          WHERE recipient_id = $1 AND type = 'event_cancellation'
+            AND event_id = $3 AND (registration_id = $4 OR registration_id IS NULL)
+        )
       `, [
         p.participant_id,
-        `The event "${currentEvent.title}" originally scheduled for ${new Date(currentEvent.event_date).toLocaleDateString()} at ${currentEvent.venue_name || currentEvent.location || 'Venue'} has been cancelled.`,
-        eventId
+        `The event '${currentEvent.title}' has been cancelled by the Organizer. Your registration is no longer active. Event date: ${currentEvent.event_date_text}. Organizer: ${currentEvent.organizer_name}. Cancelled: ${cancellationDateTime}.`,
+        eventId,
+        p.registration_id,
+        cancelledAt
       ]);
     }
 
@@ -788,15 +814,21 @@ router.get('/activities', auth, requireOrganizer, async (req, res, next) => {
 // Notifications endpoints
 router.get('/notifications', auth, requireOrganizer, async (req, res, next) => {
   try {
-    const result = await pool.query(
+    const [result, unreadResult] = await Promise.all([
+      pool.query(
       `SELECT id, type, title, message, event_id, is_read, created_at
        FROM notifications
        WHERE recipient_id = $1
        ORDER BY created_at DESC
        LIMIT 50`,
       [req.user.id]
-    );
-    const unreadCount = result.rows.filter(n => !n.is_read).length;
+      ),
+      pool.query(
+        'SELECT COUNT(*)::int AS unread_count FROM notifications WHERE recipient_id = $1 AND is_read = FALSE',
+        [req.user.id]
+      )
+    ]);
+    const unreadCount = unreadResult.rows[0].unread_count;
     res.json({ notifications: result.rows, unread_count: unreadCount });
   } catch (err) {
     next(err);
